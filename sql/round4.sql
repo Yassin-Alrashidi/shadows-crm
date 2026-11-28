@@ -177,3 +177,43 @@ create policy "pay insert" on public.payroll for insert to authenticated with ch
 create policy "pay update" on public.payroll for update to authenticated using (public.is_admin()) with check (public.is_admin());
 create policy "pay delete" on public.payroll for delete to authenticated using (public.is_admin());
 -- note: public.is_manager() is admin-only in this schema, so managers get no payroll access either (own row only).
+
+-- ===== v107: permission fixes found in the role review. NOT RUN. =====
+-- 1) Managers: the app (and its role text) lets a manager approve requests and run the team, but is_manager() only matched admins,
+--    so a manager would see buttons the server refused. is_manager() now matches admin + manager. is_admin() stays admin only
+--    (payroll, company assets, roles).
+create or replace function public.is_manager() returns boolean language sql stable security definer set search_path = public as $$
+  select public.is_member() and exists (select 1 from public.profiles where id = auth.uid() and role in ('admin','manager'));
+$$;
+
+-- 2) Clients: any signed-in account could add one. Now only invited team members.
+drop policy if exists "clients insert" on public.clients;
+create policy "clients insert" on public.clients for insert to authenticated with check (public.is_member());
+
+-- 3) Roles and teams from the app: the old policy only let people edit their own row with the same role, so an admin
+--    changing a role or a manager setting a team silently failed. Now: managers may set a team; only admins set roles,
+--    only to employee/manager (the two admins are fixed, nobody can make or demote an admin from the app);
+--    nobody changes their own role or team.
+drop policy if exists "profiles self update" on public.profiles;
+drop policy if exists "profiles update" on public.profiles;
+create policy "profiles update" on public.profiles for update to authenticated
+  using (id = auth.uid() or public.is_manager()) with check (id = auth.uid() or public.is_manager());
+create or replace function public.guard_profile_update() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.role is distinct from old.role then
+    if not public.is_admin() or old.role = 'admin' or new.role not in ('employee','manager') or old.id = auth.uid() then
+      raise exception 'role change not allowed';
+    end if;
+  end if;
+  if new.team is distinct from old.team then
+    if not public.is_manager() or old.id = auth.uid() then raise exception 'team change not allowed'; end if;
+  end if;
+  if new.email is distinct from old.email or new.id is distinct from old.id then raise exception 'not allowed'; end if;
+  return new;
+end $$;
+drop trigger if exists guard_profile_update on public.profiles;
+create trigger guard_profile_update before update on public.profiles for each row execute function public.guard_profile_update();
+
+-- 4) Retainers (monthly scope of work): any member could change any row. Updates now managers only.
+drop policy if exists "ret update" on public.retainers;
+create policy "ret update" on public.retainers for update to authenticated using (public.is_manager()) with check (public.is_manager());

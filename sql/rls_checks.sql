@@ -16,3 +16,9 @@ reset role;
 -- 4) Admin rights: exactly the two admin emails, both verified.
 select email, role from public.profiles where role = 'admin';   -- expect exactly the two company admin emails
 select count(*) as unverified_admins from public.profiles p join auth.users u on u.id = p.id where p.role = 'admin' and u.email_confirmed_at is null;  -- expect 0
+
+-- 5) Salary isolation (run after round4.sql): as employee A, only their own payroll rows are visible and none can be written.
+-- set local role authenticated; select set_config('request.jwt.claims', '{"sub":"<EMPLOYEE_A_ID>","role":"authenticated"}', true);
+-- select count(*) from public.payroll where user_id <> '<EMPLOYEE_A_ID>';   -- expect 0
+-- insert into public.payroll (user_id, month, base) values ('<EMPLOYEE_A_ID>', '2026-12', 1);  -- expect denied
+-- reset role;
