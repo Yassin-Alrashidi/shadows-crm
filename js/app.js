@@ -4,9 +4,9 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'expenses', 'assets', 'resign', 'me'];
+  var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'expenses', 'salary', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
-  var DIALORD = ['expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients'];
+  var DIALORD = ['salary', 'expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients'];
   function DI(oi) { return DIALORD.indexOf(ORDER[oi]); }
   var me = null, profiles = [], D = { tasks: [], task_comments: [], attendance: [], notifications: [], decisions: [], task_ack: [], stars: [], broadcasts: [], leaves: [], resignations: [], clients: [], retainers: [], expenses: [], assets: [], client_members: [] };
   var cur = 0, dial = null, scope = 'mine', filters = { act: 'all', tasks: 'all', leaves: 'all', clients: 'all', q: '', view: 'board' };
@@ -185,13 +185,6 @@
       '<div class="row" style="margin-top:8px"><span>' + L('Deductions', 'خصم') + '</span><b>- ' + money(r.deductions) + '</b></div>' +
       (r.note ? '<p class="m" style="color:var(--ash);margin:10px 0 0">' + esc(r.note) + '</p>' : '') + '</div>';
   }
-  function salarySheet() {
-    var mine = (D.payroll || []).filter(function (r) { return r.user_id === me.id; }).sort(function (a, b) { return b.month.localeCompare(a.month); });
-    var cur = mine[0], prev = mine.slice(1);
-    openSheet('<h2>' + L('My salary', 'راتبي') + '</h2>' + (cur ? '<p class="sub">' + monthLabel(cur.month) + '</p><div class="kpi red" style="margin-bottom:12px"><b>' + money(netOf(cur)) + '</b><span>' + L('Net', 'الصافي') + '</span></div>' + payLines(cur) : '<p class="sub">' + L('No salary has been entered for you yet.', 'لسه ماتسجلش راتب ليك.') + '</p>') +
-      (prev.length ? '<h2>' + L('Previous months', 'الشهور اللي فاتت') + '</h2>' + prev.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + monthLabel(r.month) + ' · ' + money(netOf(r)) + '</div><div class="m"><span>' + L('Base', 'الأساسي') + ' ' + money(r.base) + '</span><span>+ ' + money(r.additions) + '</span><span>' + L('Deductions', 'خصم') + ' - ' + money(r.deductions) + '</span></div></div>'; }).join('') : '') +
-      '<p class="m" style="color:var(--mut);margin-top:14px">' + L('Only you and the admins can see this.', 'انت والأدمن بس اللي بيشوفوا ده.') + '</p>');
-  }
   function payrollSheet() {
     if (!isAdm()) return;
     var rows = profiles.map(function (p) { var r = payRow(p.id, payMonth); return '<button class="item row" data-act="payedit" data-u="' + p.id + '"><div><div class="t">' + esc(p.name || p.email) + '</div><small style="color:var(--ash)">' + (r ? L('Deductions', 'خصم') + ' ' + money(r.deductions) : L('Not entered', 'لسه ماتسجلش')) + '</small></div><b>' + (r ? money(netOf(r)) : '') + '</b></button>'; }).join('');
@@ -261,7 +254,7 @@
   var EMPTY = function () { return '<div class="empty e-' + (ORDER[cur] || 'home') + '"><svg class="emptyeye" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/></svg><div>' + EMPTYTXT() + '</div></div>'; };
   function openLbl(n) { return I18N.lang === 'ar' ? (n ? 'Tasks مفتوحة: ' + n : 'مفيش Tasks مفتوحة') : (n === 0 ? 'No open tasks' : n + (n === 1 ? ' open task' : ' open tasks')); }
   function EMPTYTXT() { var m = { home: ['All quiet. Nothing needs you.', 'هادي. مفيش حاجة محتاجاك.'], tasks: ['No tasks here. Tap + to add one.', 'مفيش مهام هنا. دوس + وضيف واحدة.'], attend: ['No check-ins yet.', 'مفيش حضور متسجل لسه.'], leaves: ['No leave requests.', 'مفيش طلبات إجازة.'], clients: ['No clients yet. Tap + to add one.', 'مفيش عملاء لسه. دوس + وضيف واحد.'], expenses: ['No expenses yet.', 'مفيش مصروفات لسه.'], assets: ['No files yet. Tap New asset to add a link.', 'مفيش ملفات لسه. دوس ملف جديد وضيف لينك.'], resign: ['No resignations.', 'مفيش استقالات.'], me: ['Nothing here.', 'مفيش حاجة هنا.'] }[ORDER[cur] || 'home']; return m ? L(m[0], m[1]) : T('none'); }
-  var ENNAME = { expenses: 'EXPENSES', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', resign: 'RESIGNATIONS', me: 'PROFILE' };
+  var ENNAME = { expenses: 'EXPENSES', salary: 'SALARY', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', resign: 'RESIGNATIONS', me: 'PROFILE' };
   var V = {};
   V.home = function () {
     var myOpen = D.tasks.filter(function (t) { return (t.assigned_to === me.id || (t.team && t.created_by !== me.id && !acked(t, me.id))) && t.status !== 'done'; }).length;
@@ -385,10 +378,18 @@
     var b = new Blob(['\ufeff' + out], { type: 'text/csv;charset=utf-8' }), u = URL.createObjectURL(b), a = document.createElement('a');
     a.href = u; a.download = 'shadows-export.csv'; document.body.appendChild(a); a.click(); setTimeout(function () { a.remove(); URL.revokeObjectURL(u); }, 500);
   }
+  V.salary = function () {
+    var mine = (D.payroll || []).filter(function (r) { return r.user_id === me.id; }).sort(function (a, b) { return b.month.localeCompare(a.month); });
+    var cur = mine[0], prev = mine.slice(1);
+    return '<h1>' + L('My salary', 'راتبي') + '</h1>' + (cur ? '<p class="sub">' + monthLabel(cur.month) + '</p><div class="kpi red" style="margin-bottom:12px"><b>' + money(netOf(cur)) + '</b><span>' + L('Net', 'الصافي') + '</span></div>' + payLines(cur) : '<p class="sub">' + L('No salary has been entered for you yet.', 'لسه ماتسجلش راتب ليك.') + '</p>') +
+      (isAdm() ? '<button class="btn" data-act="payroll" style="margin:4px 0 14px">' + L('Payroll', 'الرواتب') + '</button>' : '') +
+      (prev.length ? '<h2>' + L('Previous months', 'الشهور اللي فاتت') + '</h2>' + prev.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + monthLabel(r.month) + ' · ' + money(netOf(r)) + '</div><div class="m"><span>' + L('Base', 'الأساسي') + ' ' + money(r.base) + '</span><span>+ ' + money(r.additions) + '</span><span>' + L('Deductions', 'خصم') + ' - ' + money(r.deductions) + '</span></div></div>'; }).join('') : '') +
+      '<p class="m" style="color:var(--mut);margin-top:14px">' + L('Only you and the admins can see this.', 'انت والأدمن بس اللي بيشوفوا ده.') + '</p>';
+  };
   V.me = function () {
     var h = '<h1>' + esc(me.name) + '</h1><p class="sub" dir="ltr" style="text-align:start">' + esc(me.email) + ' · ' + T('role.' + me.role) + (me.team ? ' · ' + teamLabel(me.team) : '') + '</p>' +
       '<div class="acts" style="margin:0 0 14px"><button class="btn" id="mlang">' + T('lang') + '</button><button class="btn danger" id="mout">' + T('logout') + '</button></div><p class="sub">' + T('install') + '</p>';
-    h += '<button class="item" data-prof="' + me.id + '">' + T('prof.open') + '</button><button class="item" data-act="salary">' + L('My salary', 'راتبي') + '</button><button class="item" data-act="gsearch">' + L('Search', 'بحث') + '</button>' + (isAdm() ? '<button class="item" data-act="payroll">' + L('Payroll', 'الرواتب') + '</button>' : '');
+    h += '<button class="item" data-prof="' + me.id + '">' + T('prof.open') + '</button><button class="item" data-go="salary">' + L('My salary', 'راتبي') + '</button><button class="item" data-act="gsearch">' + L('Search', 'بحث') + '</button>' + (isAdm() ? '<button class="item" data-act="payroll">' + L('Payroll', 'الرواتب') + '</button>' : '');
     if (isMgr()) {
       h += '<div class="acts" style="margin:0 0 6px"><button class="btn" data-act="report">' + T('report') + '</button><button class="btn" data-act="log">' + T('log') + '</button><button class="btn" data-act="csv">' + L('Export CSV', 'تصدير CSV') + '</button></div>';
       h += '<h2>' + T('team.h') + '</h2>' + profiles.map(function (p) {
@@ -836,7 +837,6 @@
     else if (d.act === 'csv') exportCSV();
     else if (d.act === 'report') reportSheet();
     else if (d.act === 'log') logSheet();
-    else if (d.act === 'salary') salarySheet();
     else if (d.act === 'payroll') { payrollSheet(); }
     else if (d.act === 'paymonth') { payMonth = d.m; payrollSheet(); }
     else if (d.act === 'payedit') payEdit(d.u);
