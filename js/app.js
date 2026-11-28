@@ -172,6 +172,47 @@
       '<div class="card"><b>' + T('prof.att') + '</b><div class="m" style="margin-top:6px;color:var(--ash)">' + Object.keys(days).length + ' ' + T('prof.days') + ' · ' + hoursOf(att).toFixed(1) + ' ' + T('prof.hours') + '</div></div>' +
       '<h2>' + T('prof.tasks') + '</h2>' + (done.length ? done.slice(0, 5).map(function (t) { return '<div class="item" style="cursor:default"><div class="t">' + esc(t.title) + '</div><div class="m"><span>' + I18N.ago(t.updated_at || t.created_at) + '</span></div></div>'; }).join('') : EMPTY()));
   }
+  /* ---------- salary: each person sees only their own; admin enters payroll ---------- */
+  var payMonth = ymd(new Date()).slice(0, 7);
+  var isAdm = function () { return me && me.role === 'admin'; };
+  function monthLabel(k) { var p = k.split('-'); return new Date(+p[0], +p[1] - 1, 1).toLocaleDateString(I18N.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-US', { month: 'long', year: 'numeric' }); }
+  function monthShift(k, n) { var p = k.split('-'), d = new Date(+p[0], +p[1] - 1 + n, 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+  function netOf(r) { return Number(r.base || 0) + Number(r.additions || 0) - Number(r.deductions || 0); }
+  function payRow(uid, k) { return (D.payroll || []).filter(function (r) { return r.user_id === uid && r.month === k; })[0]; }
+  function payLines(r) {
+    return '<div class="card"><div class="row"><span>' + L('Base salary', 'الأساسي') + '</span><b>' + money(r.base) + '</b></div>' +
+      '<div class="row" style="margin-top:8px"><span>' + L('Additions', 'إضافات') + '</span><b>+ ' + money(r.additions) + '</b></div>' +
+      '<div class="row" style="margin-top:8px"><span>' + L('Deductions', 'خصم') + '</span><b>- ' + money(r.deductions) + '</b></div>' +
+      (r.note ? '<p class="m" style="color:var(--ash);margin:10px 0 0">' + esc(r.note) + '</p>' : '') + '</div>';
+  }
+  function salarySheet() {
+    var mine = (D.payroll || []).filter(function (r) { return r.user_id === me.id; }).sort(function (a, b) { return b.month.localeCompare(a.month); });
+    var cur = mine[0], prev = mine.slice(1);
+    openSheet('<h2>' + L('My salary', 'راتبي') + '</h2>' + (cur ? '<p class="sub">' + monthLabel(cur.month) + '</p><div class="kpi red" style="margin-bottom:12px"><b>' + money(netOf(cur)) + '</b><span>' + L('Net', 'الصافي') + '</span></div>' + payLines(cur) : '<p class="sub">' + L('No salary has been entered for you yet.', 'لسه ماتسجلش راتب ليك.') + '</p>') +
+      (prev.length ? '<h2>' + L('Previous months', 'الشهور اللي فاتت') + '</h2>' + prev.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + monthLabel(r.month) + ' · ' + money(netOf(r)) + '</div><div class="m"><span>' + L('Base', 'الأساسي') + ' ' + money(r.base) + '</span><span>+ ' + money(r.additions) + '</span><span>' + L('Deductions', 'خصم') + ' - ' + money(r.deductions) + '</span></div></div>'; }).join('') : '') +
+      '<p class="m" style="color:var(--mut);margin-top:14px">' + L('Only you and the admins can see this.', 'انت والأدمن بس اللي بيشوفوا ده.') + '</p>');
+  }
+  function payrollSheet() {
+    if (!isAdm()) return;
+    var rows = profiles.map(function (p) { var r = payRow(p.id, payMonth); return '<button class="item row" data-act="payedit" data-u="' + p.id + '"><div><div class="t">' + esc(p.name || p.email) + '</div><small style="color:var(--ash)">' + (r ? L('Deductions', 'خصم') + ' ' + money(r.deductions) : L('Not entered', 'لسه ماتسجلش')) + '</small></div><b>' + (r ? money(netOf(r)) : '') + '</b></button>'; }).join('');
+    var tot = profiles.reduce(function (s, p) { var r = payRow(p.id, payMonth); return s + (r ? netOf(r) : 0); }, 0);
+    openSheet('<h2>' + L('Payroll', 'الرواتب') + '</h2><div class="acts" style="margin:0 0 10px"><button class="btn" data-act="paymonth" data-m="' + monthShift(payMonth, -1) + '">‹</button><button class="btn ghost" style="flex:3;cursor:default">' + monthLabel(payMonth) + '</button><button class="btn" data-act="paymonth" data-m="' + monthShift(payMonth, 1) + '">›</button></div>' +
+      '<div class="kpi red" style="margin-bottom:12px"><b>' + money(tot) + '</b><span>' + L('Total net this month', 'إجمالي الصافي الشهر ده') + '</span></div>' + rows);
+  }
+  function payEdit(uid) {
+    var p = profiles.filter(function (x) { return x.id === uid; })[0]; if (!p || !isAdm()) return;
+    var r = payRow(uid, payMonth) || { base: (function () { var pr = (D.payroll || []).filter(function (x) { return x.user_id === uid; }).sort(function (a, b) { return b.month.localeCompare(a.month); })[0]; return pr ? pr.base : ''; })(), additions: 0, deductions: 0, note: '' };
+    var num = function (id, lbl, v) { return '<label class="fld"><span>' + lbl + '</span><input id="' + id + '" type="number" inputmode="decimal" min="0" step="any" dir="ltr" value="' + (v === '' ? '' : Number(v || 0)) + '"></label>'; };
+    openSheet('<h2>' + esc(p.name || p.email) + '</h2><p class="sub">' + monthLabel(payMonth) + '</p>' + num('pb', L('Base salary', 'الأساسي'), r.base) + num('pa', L('Additions', 'إضافات'), r.additions) + num('pd', L('Deductions', 'خصم'), r.deductions) +
+      '<label class="fld"><span>' + L('Note', 'ملاحظة') + '</span><textarea id="pn">' + esc(r.note || '') + '</textarea></label><p class="err" id="ferr"></p><button class="btn big" id="ok">' + T('save') + '</button>');
+    $('#ok').onclick = async function () {
+      var b = parseFloat(f('#pb')), ad = parseFloat(f('#pa') || '0'), de = parseFloat(f('#pd') || '0');
+      if (!(b >= 0) || !(ad >= 0) || !(de >= 0) || b > 10000000 || ad > 10000000 || de > 10000000) { $('#ferr').textContent = L('Enter valid amounts.', 'اكتب مبالغ صحيحة.'); return; }
+      var row = { base: b, additions: ad, deductions: de, note: f('#pn') }, ex = payRow(uid, payMonth);
+      var ok = await act(function () { return ex ? Store.update('payroll', ex.id, row) : Store.insert('payroll', Object.assign({ user_id: uid, month: payMonth }, row)); }, 'saved');
+      if (ok) payrollSheet();
+    };
+  }
   function reportData() {
     var since = new Date(Date.now() - 7 * 864e5).toISOString(), today = new Date().toISOString().slice(0, 10);
     return profiles.map(function (p) {
@@ -197,8 +238,8 @@
   /* ---------- data ---------- */
   async function load() {
     profiles = await Store.profiles();
-    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes'];
-    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes') return []; throw e; }); }));
+    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
+    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll') return []; throw e; }); }));
     names.forEach(function (n, i) { D[n] = res[i]; });
     autoStop();
   }
@@ -347,7 +388,7 @@
   V.me = function () {
     var h = '<h1>' + esc(me.name) + '</h1><p class="sub" dir="ltr" style="text-align:start">' + esc(me.email) + ' · ' + T('role.' + me.role) + (me.team ? ' · ' + teamLabel(me.team) : '') + '</p>' +
       '<div class="acts" style="margin:0 0 14px"><button class="btn" id="mlang">' + T('lang') + '</button><button class="btn danger" id="mout">' + T('logout') + '</button></div><p class="sub">' + T('install') + '</p>';
-    h += '<button class="item" data-prof="' + me.id + '">' + T('prof.open') + '</button><button class="item" data-act="gsearch">' + L('Search', 'بحث') + '</button>';
+    h += '<button class="item" data-prof="' + me.id + '">' + T('prof.open') + '</button><button class="item" data-act="salary">' + L('My salary', 'راتبي') + '</button><button class="item" data-act="gsearch">' + L('Search', 'بحث') + '</button>' + (isAdm() ? '<button class="item" data-act="payroll">' + L('Payroll', 'الرواتب') + '</button>' : '');
     if (isMgr()) {
       h += '<div class="acts" style="margin:0 0 6px"><button class="btn" data-act="report">' + T('report') + '</button><button class="btn" data-act="log">' + T('log') + '</button><button class="btn" data-act="csv">' + L('Export CSV', 'تصدير CSV') + '</button></div>';
       h += '<h2>' + T('team.h') + '</h2>' + profiles.map(function (p) {
@@ -795,6 +836,10 @@
     else if (d.act === 'csv') exportCSV();
     else if (d.act === 'report') reportSheet();
     else if (d.act === 'log') logSheet();
+    else if (d.act === 'salary') salarySheet();
+    else if (d.act === 'payroll') { payrollSheet(); }
+    else if (d.act === 'paymonth') { payMonth = d.m; payrollSheet(); }
+    else if (d.act === 'payedit') payEdit(d.u);
     else if (d.nref) { closeSheet(); goto(ORDER.indexOf(d.nref)); }
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });

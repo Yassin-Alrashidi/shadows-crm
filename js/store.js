@@ -6,7 +6,7 @@
   var CFG = window.CRM_CONFIG || {};
   var live = !!(CFG.supabaseUrl && CFG.supabaseKey);
   var LS = window.localStorage;
-  var TABLES = ['tasks', 'task_comments', 'leaves', 'resignations', 'clients', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes'];
+  var TABLES = ['tasks', 'task_comments', 'leaves', 'resignations', 'clients', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
   var me = null; // current profile {id,email,name,role}
 
   function uid() { return (crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now() + Math.random().toString(16).slice(2)); }
@@ -105,6 +105,10 @@
         { id: uid(), user_id: a.id, kind: 'expense', amount: 350, note: SL('Props for the bakery shoot', 'إكسسوارات تصوير المخبز'), status: 'pending', created_at: ago(0.5) },
         { id: uid(), user_id: b.id, kind: 'advance', amount: 2000, note: SL('Advance on this month', 'سلفة على الشهر ده'), status: 'approved', created_at: ago(4) }
       ]);
+      (function () { var mk = function (n) { var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - n); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); };
+        var AD = [[1500, 0, 800, 0], [1200, 500, 0, 600], [0, 400, 1000, 0]], DE = [[0, 1000, 0, 500], [400, 0, 0, 250], [750, 0, 300, 0]], BASE = [18000, 9500, 8200], rows = [];
+        [boss, a, b].forEach(function (u, k) { for (var n = 0; n < 4; n++) rows.push({ id: uid(), user_id: u.id, month: mk(n), base: BASE[k], additions: AD[k][n], deductions: DE[k][n], note: n === 0 && k === 1 ? SL('Includes the shoot bonus', 'فيها مكافأة التصوير') : '', created_at: ago(n * 30) }); });
+        demo.saveT('payroll', rows); })();
       var cl = demo.t('clients');
       demo.saveT('assets', [
         { id: uid(), user_id: boss.id, scope: 'company', client_id: null, name: SL('Brand kit', 'هوية الشركة'), url: 'https://example.com/brand-kit', note: SL('Logos and colours', 'اللوجوهات والألوان'), created_at: ago(30) },
@@ -206,11 +210,12 @@
     profiles: async function () { return live ? remote.profiles() : demo.profiles(); },
     list: async function (t) {
       if (live) return remote.list(t);
-      return demo.t(t).slice().sort(function (a, b) { return (b.created_at || '').localeCompare(a.created_at || ''); });
+      var src = demo.t(t); if (t === 'payroll' && me && me.role !== 'admin') src = src.filter(function (r) { return r.user_id === me.id; });   // demo mirror of the RLS rule
+      return src.slice().sort(function (a, b) { return (b.created_at || '').localeCompare(a.created_at || ''); });
     },
     insert: async function (t, row) {
       row = Object.assign({}, row);
-      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers'].indexOf(t) < 0) row.user_id = me.id;
+      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll'].indexOf(t) < 0) row.user_id = me.id;
       if (live) return remote.insert(t, row);
       row.id = uid(); row.created_at = now(); if (t === 'tasks') row.updated_at = row.created_at; if (t === 'attendance') { row.check_in = row.created_at; row.check_out = null; }
       var rows = demo.t(t); rows.push(row); demo.saveT(t, rows); return row;

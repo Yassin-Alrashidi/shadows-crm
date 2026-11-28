@@ -154,3 +154,26 @@ end $$;
 grant execute on function public.report_failed_login(text) to anon, authenticated;
 -- NOTE: the notifications insert policy needs actor = auth.uid(); this function is security definer so it bypasses it.
 -- The e-mail itself: a Database Webhook on notifications (kind = 'login_locked') -> Supabase Edge Function -> e-mail provider (needs an API key).
+
+-- ===== v105: salary. NOT RUN. Each employee reads only their own rows; only admins read all and write. =====
+create table if not exists public.payroll (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  month text not null check (month ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  base numeric(12,2) not null default 0 check (base >= 0),
+  additions numeric(12,2) not null default 0 check (additions >= 0),
+  deductions numeric(12,2) not null default 0 check (deductions >= 0),
+  note text default '',
+  created_at timestamptz default now(),
+  unique (user_id, month)
+);
+alter table public.payroll enable row level security;
+drop policy if exists "pay read" on public.payroll;
+drop policy if exists "pay insert" on public.payroll;
+drop policy if exists "pay update" on public.payroll;
+drop policy if exists "pay delete" on public.payroll;
+create policy "pay read"   on public.payroll for select to authenticated using (user_id = auth.uid() or public.is_admin());
+create policy "pay insert" on public.payroll for insert to authenticated with check (public.is_admin());
+create policy "pay update" on public.payroll for update to authenticated using (public.is_admin()) with check (public.is_admin());
+create policy "pay delete" on public.payroll for delete to authenticated using (public.is_admin());
+-- note: public.is_manager() is admin-only in this schema, so managers get no payroll access either (own row only).
