@@ -4,8 +4,10 @@
 (function () {
   'use strict';
   var CFG = window.CRM_CONFIG || {};
-  var live = !!(CFG.supabaseUrl && CFG.supabaseKey);
-  var LS = window.localStorage;
+  var liveCfg = !!(CFG.supabaseUrl && CFG.supabaseKey), live = liveCfg, dm = false;
+  var realLS = window.localStorage, LS = realLS;
+  /* in-memory stand-in for localStorage: the tryout demo never touches saved data or the real session */
+  function memLS() { var d = {}; return { getItem: function (k) { return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null; }, setItem: function (k, v) { d[k] = String(v); }, removeItem: function (k) { delete d[k]; }, key: function (i) { return Object.keys(d)[i] || null; }, get length() { return Object.keys(d).length; } }; }
   var TABLES = ['tasks', 'task_comments', 'leaves', 'resignations', 'clients', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
   var me = null; // current profile {id,email,name,role}
 
@@ -62,7 +64,7 @@
       if (jget('crm.seedv', 0) < 3) { Object.keys(LS).filter(function (k) { return k.indexOf('crm.') === 0 && k !== 'crm.lang' && k !== 'crm.theme'; }).forEach(function (k) { LS.removeItem(k); }); jset('crm.seedv', 3); }
       var users = demo.users(), ex = users.filter(function (u) { return u.email === 'demo@shadows.local'; })[0];
       if (ex) { jset('crm.session', ex.id); me = pub(ex); return me; }
-      var boss = { id: uid(), email: 'demo@shadows.local', pw: 'demo', name: SL('Yassin (demo)', 'ياسين (تجريبي)'), role: 'admin', created_at: now() };
+      var boss = { id: uid(), email: 'demo@shadows.local', pw: 'demo', name: SL('Demo Admin', 'مدير تجريبي'), role: 'admin', created_at: now() };
       var a = { id: uid(), email: 'sara@shadows.local', pw: 'demo', name: SL('Sara', 'سارة'), role: 'employee', created_at: now() };
       var b = { id: uid(), email: 'omar@shadows.local', pw: 'demo', name: SL('Omar', 'عمر'), role: 'employee', created_at: now() };
       users.push(boss, a, b); demo.saveUsers(users);
@@ -240,8 +242,12 @@
       ensure: function () { if (!RT.stopped && !RT.ws) { RT.retry = 0; rtOpen(); } }
     },
     session: async function () { return live ? remote.session() : demo.session(); },
-    signOut: async function () { me = null; if (live) { try { await api('/auth/v1/logout', { method: 'POST' }); } catch (e) {} tok = null; LS.removeItem('crm.tok'); } else LS.removeItem('crm.session'); },
-    demoSeed: async function () { return demo.seed(); },
+    signOut: async function () { me = null; if (dm) { dm = false; live = liveCfg; LS = realLS; Store.mode = live ? 'live' : 'demo'; return; } if (live) { try { await api('/auth/v1/logout', { method: 'POST' }); } catch (e) {} tok = null; LS.removeItem('crm.tok'); } else LS.removeItem('crm.session'); },
+    demoSeed: async function () {
+      if (liveCfg && !dm) { RT.stopped = true; try { Store.realtime.stop(); } catch (e) {} dm = true; live = false; LS = memLS(); Store.mode = 'demo'; }
+      return demo.seed();
+    },
+    inDemo: function () { return dm; },
     profiles: async function () { return live ? remote.profiles() : demo.profiles(); },
     list: async function (t) {
       if (live) return remote.list(t);
