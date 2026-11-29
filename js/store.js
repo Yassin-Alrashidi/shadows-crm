@@ -160,7 +160,7 @@
     if (!r.ok) { tok = null; LS.removeItem('crm.tok'); return false; }
     setTok(await r.json()); return true;
   }
-  function setTok(j) { tok = { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000, uid: j.user && j.user.id || (tok && tok.uid) }; jset('crm.tok', tok); }
+  function setTok(j) { tok = { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000, uid: j.user && j.user.id || (tok && tok.uid) }; jset('crm.tok', tok); if (RT && RT.ok) rtSend('realtime:crm', 'access_token', { access_token: tok.access }); }
   async function api(path, opt) {
     if (tok && Date.now() > tok.exp) await refresh();
     var r = await fetch(base + path, { method: opt.method || 'GET', headers: hdr(opt.headers || {}), body: opt.body ? JSON.stringify(opt.body) : undefined });
@@ -200,6 +200,28 @@
     remove: async function (t, id) { await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'DELETE' }); }
   };
 
+
+  /* ---------------- realtime (Supabase Realtime over a websocket) ---------------- */
+  var RT = { ws: null, ok: false, ref: 0, hb: null, retry: 0, cb: null, stopped: true, timer: null };
+  function rtSend(topic, ev, pl) { try { RT.ws.send(JSON.stringify({ topic: topic, event: ev, payload: pl, ref: String(++RT.ref) })); } catch (e) {} }
+  function rtOpen() {
+    if (!live || RT.stopped || !tok) return;
+    try { RT.ws = new WebSocket(base.replace(/^http/, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(CFG.supabaseKey) + '&vsn=1.0.0'); } catch (e) { return; }
+    var ws = RT.ws;
+    ws.onopen = function () {
+      var tabs = TABLES.concat(['profiles']).filter(function (t, i, a) { return a.indexOf(t) === i; });
+      rtSend('realtime:crm', 'phx_join', { config: { broadcast: { self: false }, presence: { key: '' }, postgres_changes: tabs.map(function (t) { return { event: '*', schema: 'public', table: t }; }) }, access_token: tok && tok.access });
+      clearInterval(RT.hb); RT.hb = setInterval(function () { rtSend('phoenix', 'heartbeat', {}); }, 25000);
+    };
+    ws.onmessage = function (m) {
+      var j; try { j = JSON.parse(m.data); } catch (e) { return; }
+      if (j.event === 'phx_reply' && j.topic === 'realtime:crm') { var was = RT.ok; RT.ok = j.payload && j.payload.status === 'ok'; if (RT.ok) { RT.retry = 0; if (!was && RT.cb) RT.cb(); } }
+      else if (j.event === 'postgres_changes' && RT.cb) RT.cb();
+    };
+    ws.onclose = function () { RT.ok = false; clearInterval(RT.hb); if (RT.ws === ws) { RT.ws = null; if (!RT.stopped) { RT.timer = setTimeout(rtOpen, Math.min(30000, 1500 * Math.pow(2, RT.retry++))); } } };
+    ws.onerror = function () { try { ws.close(); } catch (e) {} };
+  }
+
   /* ---------------- public API ---------------- */
   var Store = {
     mode: live ? 'live' : 'demo',
@@ -209,6 +231,13 @@
       await Store.signIn({ email: me.email, password: cur });   // re-checks the current password; wrong tries count toward the lock
       if (live) { await api('/auth/v1/user', { method: 'PUT', body: { password: next } }); return; }
       var u = demo.users(); u.forEach(function (x) { if (x.id === me.id) x.pw = next; }); demo.saveUsers(u);
+    },
+    realtime: {
+      start: function (cb) { if (!live) return; RT.cb = cb; RT.stopped = false; if (!RT.ws) rtOpen(); },
+      stop: function () { RT.stopped = true; RT.ok = false; clearTimeout(RT.timer); clearInterval(RT.hb); if (RT.ws) { var w = RT.ws; RT.ws = null; try { w.close(); } catch (e) {} } },
+      connected: function () { return RT.ok; },
+      token: function () { if (RT.ok && tok) rtSend('realtime:crm', 'access_token', { access_token: tok.access }); },
+      ensure: function () { if (!RT.stopped && !RT.ws) { RT.retry = 0; rtOpen(); } }
     },
     session: async function () { return live ? remote.session() : demo.session(); },
     signOut: async function () { me = null; if (live) { try { await api('/auth/v1/logout', { method: 'POST' }); } catch (e) {} tok = null; LS.removeItem('crm.tok'); } else LS.removeItem('crm.session'); },

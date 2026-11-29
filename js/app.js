@@ -884,7 +884,7 @@
   };
   if (Store.mode === 'demo') $('#demobtn').hidden = false;
   $('#demobtn').onclick = async function () { me = await Store.demoSeed(); enter(); };
-  async function logout() { document.body.classList.remove('intro'); await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; chrome(); }
+  async function logout() { document.body.classList.remove('intro'); Store.realtime.stop(); await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; chrome(); }
 
   async function enter() {
     try { localStorage.setItem('crm.entered', '1'); } catch (e) {}
@@ -894,6 +894,21 @@
     if (!dial) dial = Dial({ el: $('#dial'), items: items, index: DI(0), onCommit: function (i, d) { var was = cur; cur = ORDER.indexOf(DIALORD[i]); openPanel(was === cur ? 'open' : d); }, onTap: function () { openPanel('open'); }, onDrag: dragFollow, onDragEnd: dragRelease });
     else dial.set(DI(0));
     eyeState();
+    if (Store.mode === 'live') {
+      var dirty = false, busy = false, deb = null;
+      var pull = function () {
+        if (!me || busy) return; if (sheetOpen) { dirty = true; return; }
+        busy = true; dirty = false;
+        load().then(function () { bell(); if (!sheetOpen) render(0); else dirty = true; }).catch(function () {}).then(function () { busy = false; });
+      };
+      var soon = function () { clearTimeout(deb); deb = setTimeout(pull, 350); };
+      Store.realtime.start(soon);
+      if (!enter.rt) { enter.rt = 1;
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && me) { Store.realtime.ensure(); soon(); } });
+        window.addEventListener('online', function () { Store.realtime.ensure(); soon(); });
+        setInterval(function () { if (me && document.visibilityState === 'visible') { if (dirty && !sheetOpen) soon(); else if (!Store.realtime.connected()) soon(); } }, 60000);
+      }
+    }
     if (Store.mode === 'live' && !enter.poll) enter.poll = setInterval(function () {
       if (!me || document.visibilityState !== 'visible') return;
       Store.list('notifications').then(function (rows) {
