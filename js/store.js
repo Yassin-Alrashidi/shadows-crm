@@ -204,6 +204,12 @@
   var Store = {
     mode: live ? 'live' : 'demo',
     signIn: async function (o) { return live ? remote.signIn(o) : demo.signIn(o); },
+    changePassword: async function (cur, next) {
+      if (!me) throw new Error('auth');
+      await Store.signIn({ email: me.email, password: cur });   // re-checks the current password; wrong tries count toward the lock
+      if (live) { await api('/auth/v1/user', { method: 'PUT', body: { password: next } }); return; }
+      var u = demo.users(); u.forEach(function (x) { if (x.id === me.id) x.pw = next; }); demo.saveUsers(u);
+    },
     session: async function () { return live ? remote.session() : demo.session(); },
     signOut: async function () { me = null; if (live) { try { await api('/auth/v1/logout', { method: 'POST' }); } catch (e) {} tok = null; LS.removeItem('crm.tok'); } else LS.removeItem('crm.session'); },
     demoSeed: async function () { return demo.seed(); },

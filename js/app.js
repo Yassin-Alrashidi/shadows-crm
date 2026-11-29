@@ -386,9 +386,24 @@
       (prev.length ? '<h2>' + L('Previous months', 'الشهور اللي فاتت') + '</h2>' + prev.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + monthLabel(r.month) + ' · ' + money(netOf(r)) + '</div><div class="m"><span>' + L('Base', 'الأساسي') + ' ' + money(r.base) + '</span><span>+ ' + money(r.additions) + '</span><span>' + L('Deductions', 'خصم') + ' - ' + money(r.deductions) + '</span></div></div>'; }).join('') : '') +
       '<p class="m" style="color:var(--mut);margin-top:14px">' + L('Only you and the admins can see this.', 'انت والأدمن بس اللي بيشوفوا ده.') + '</p>';
   };
+  function pwSheet() {
+    var fl = function (id, lbl, ac) { return '<label class="fld"><span>' + lbl + '</span><input id="' + id + '" type="password" autocomplete="' + ac + '" dir="ltr"></label>'; };
+    openSheet('<h2>' + L('Change password', 'تغيير كلمة السر') + '</h2>' + fl('pw0', L('Current password', 'كلمة السر الحالية'), 'current-password') + fl('pw1', L('New password', 'كلمة السر الجديدة'), 'new-password') + fl('pw2', L('Confirm new password', 'تأكيد كلمة السر الجديدة'), 'new-password') + '<p class="err" id="ferr"></p><button class="btn big" id="ok">' + L('Save password', 'احفظ كلمة السر') + '</button>');
+    $('#ok').onclick = async function () {
+      var c = f('#pw0'), n = f('#pw1'), n2 = f('#pw2'), er = $('#ferr'); er.textContent = '';
+      if (!c || !n || !n2) { er.textContent = T('auth.fill'); return; }
+      if (n.length < 8) { er.textContent = L('New password needs at least 8 characters.', 'كلمة السر الجديدة لازم 8 حروف على الأقل.'); return; }
+      if (n !== n2) { er.textContent = L('The two new passwords do not match.', 'كلمتين السر الجديدتين مش زي بعض.'); return; }
+      if (n === c) { er.textContent = L('Pick a password different from the current one.', 'اختار كلمة سر غير الحالية.'); return; }
+      $('#ok').disabled = true;
+      try { await Store.changePassword(c, n); closeSheet(); toast(L('Password changed.', 'كلمة السر اتغيّرت.')); }
+      catch (x) { var m = String(x && x.message || x), lk = /^locked:(\d+)/.exec(m); $('#ok').disabled = false;
+        er.textContent = lk ? T('auth.locked').replace('{m}', lk[1]) : /^bad/.test(m) ? L('The current password is wrong.', 'كلمة السر الحالية غلط.') : /same|different/i.test(m) ? L('Pick a password different from the current one.', 'اختار كلمة سر غير الحالية.') : /weak|short|least/i.test(m) ? L('That password is too weak. Try a longer one.', 'كلمة السر ضعيفة. جرّب أطول.') : T('auth.err'); }
+    };
+  }
   V.me = function () {
     var h = '<h1>' + esc(me.name) + '</h1><p class="sub" dir="ltr" style="text-align:start">' + esc(me.email) + ' · ' + T('role.' + me.role) + (me.team ? ' · ' + teamLabel(me.team) : '') + '</p>' +
-      '<div class="acts" style="margin:0 0 14px"><button class="btn" id="mlang">' + T('lang') + '</button><button class="btn danger" id="mout">' + T('logout') + '</button></div><p class="sub">' + T('install') + '</p>';
+      '<div class="acts" style="margin:0 0 14px"><button class="btn" id="mlang">' + T('lang') + '</button><button class="btn" id="mpw">' + L('Change password', 'تغيير كلمة السر') + '</button><button class="btn danger" id="mout">' + T('logout') + '</button></div><p class="sub">' + T('install') + '</p>';
     h += '<button class="item" data-prof="' + me.id + '">' + T('prof.open') + '</button><button class="item" data-go="salary">' + L('My salary', 'راتبي') + '</button><button class="item" data-act="gsearch">' + L('Search', 'بحث') + '</button>' + (isAdm() ? '<button class="item" data-act="payroll">' + L('Payroll', 'الرواتب') + '</button>' : '');
     if (isMgr()) {
       h += '<div class="acts" style="margin:0 0 6px"><button class="btn" data-act="report">' + T('report') + '</button><button class="btn" data-act="log">' + T('log') + '</button><button class="btn" data-act="csv">' + L('Export CSV', 'تصدير CSV') + '</button></div>';
@@ -845,7 +860,7 @@
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
   document.addEventListener('change', function (e) { if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheetOpen) closeSheet(); });
-  $('#stage').addEventListener('click', function (e) { var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
+  $('#stage').addEventListener('click', function (e) { var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(); var pwb = e.target.closest('#mpw'); if (pwb) return pwSheet(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
 
   function toggleAttend() { var open = D.attendance.filter(function (r) { return r.user_id === me.id && !r.check_out; })[0]; act(function () { return open ? Store.update('attendance', open.id, { check_out: new Date().toISOString() }) : Store.insert('attendance', {}); }, open ? 'att.bye' : 'att.hi'); }
   function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
