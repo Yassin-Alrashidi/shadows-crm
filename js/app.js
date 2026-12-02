@@ -4,9 +4,9 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'expenses', 'salary', 'assets', 'resign', 'me'];
+  var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'expenses', 'salary', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
-  var DIALORD = ['salary', 'expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients'];
+  var DIALORD = ['salary', 'expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients', 'materials'];
   function DI(oi) { return DIALORD.indexOf(ORDER[oi]); }
   var me = null, profiles = [], D = { tasks: [], task_comments: [], attendance: [], notifications: [], decisions: [], task_ack: [], stars: [], broadcasts: [], leaves: [], resignations: [], clients: [], retainers: [], expenses: [], assets: [], client_members: [] };
   var cur = 0, dial = null, scope = 'mine', filters = { act: 'all', tasks: 'all', leaves: 'all', clients: 'all', q: '', view: 'board' };
@@ -74,7 +74,7 @@
   /* ---------- sheet ---------- */
   var sheetOpen = false;
   function openSheet(html) { $('#sheetin').innerHTML = html; $('#sheet').classList.add('on'); $('#sheetbg').classList.add('on'); sheetOpen = true; $('#sheet').scrollTop = 0; }
-  function closeSheet() { $('#sheet').classList.remove('on'); $('#sheetbg').classList.remove('on'); sheetOpen = false; }
+  function closeSheet() { matView = null; $('#sheet').classList.remove('on'); $('#sheetbg').classList.remove('on'); sheetOpen = false; }
   $('#sheetbg').addEventListener('click', closeSheet);
   (function () { var sh = $('#sheet'), y0 = 0, dy = 0, on = false;
     sh.addEventListener('touchstart', function (e) { if (sh.scrollTop <= 0) { y0 = e.touches[0].clientY; on = true; dy = 0; } }, { passive: true });
@@ -231,8 +231,8 @@
   /* ---------- data ---------- */
   async function load() {
     profiles = await Store.profiles();
-    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
-    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll') return []; throw e; }); }));
+    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials'];
+    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials') return []; throw e; }); }));
     names.forEach(function (n, i) { D[n] = res[i]; });
     autoStop();
   }
@@ -253,8 +253,8 @@
   /* ---------- panels ---------- */
   var EMPTY = function () { return '<div class="empty e-' + (ORDER[cur] || 'home') + '"><svg class="emptyeye" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/></svg><div>' + EMPTYTXT() + '</div></div>'; };
   function openLbl(n) { return I18N.lang === 'ar' ? (n ? 'Tasks مفتوحة: ' + n : 'مفيش Tasks مفتوحة') : (n === 0 ? 'No open tasks' : n + (n === 1 ? ' open task' : ' open tasks')); }
-  function EMPTYTXT() { var m = { home: ['All quiet. Nothing needs you.', 'هادي. مفيش حاجة محتاجاك.'], tasks: ['No tasks here. Tap + to add one.', 'مفيش مهام هنا. دوس + وضيف واحدة.'], attend: ['No check-ins yet.', 'مفيش حضور متسجل لسه.'], leaves: ['No leave requests.', 'مفيش طلبات إجازة.'], clients: ['No clients yet. Tap + to add one.', 'مفيش عملاء لسه. دوس + وضيف واحد.'], expenses: ['No expenses yet.', 'مفيش مصروفات لسه.'], assets: ['No files yet. Tap New asset to add a link.', 'مفيش ملفات لسه. دوس ملف جديد وضيف لينك.'], resign: ['No resignations.', 'مفيش استقالات.'], me: ['Nothing here.', 'مفيش حاجة هنا.'] }[ORDER[cur] || 'home']; return m ? L(m[0], m[1]) : T('none'); }
-  var ENNAME = { expenses: 'EXPENSES', salary: 'SALARY', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', resign: 'RESIGNATIONS', me: 'PROFILE' };
+  function EMPTYTXT() { var m = { home: ['All quiet. Nothing needs you.', 'هادي. مفيش حاجة محتاجاك.'], tasks: ['No tasks here. Tap + to add one.', 'مفيش مهام هنا. دوس + وضيف واحدة.'], attend: ['No check-ins yet.', 'مفيش حضور متسجل لسه.'], leaves: ['No leave requests.', 'مفيش طلبات إجازة.'], clients: ['No clients yet. Tap + to add one.', 'مفيش عملاء لسه. دوس + وضيف واحد.'], expenses: ['No expenses yet.', 'مفيش مصروفات لسه.'], assets: ['No files yet. Tap New asset to add a link.', 'مفيش ملفات لسه. دوس ملف جديد وضيف لينك.'], resign: ['No resignations.', 'مفيش استقالات.'], materials: ['No clients yet. Admins add clients and their files here.', 'مفيش عملاء لسه. الأدمن بيضيف العملاء وملفاتهم هنا.'], me: ['Nothing here.', 'مفيش حاجة هنا.'] }[ORDER[cur] || 'home']; return m ? L(m[0], m[1]) : T('none'); }
+  var ENNAME = { expenses: 'EXPENSES', salary: 'SALARY', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', materials: 'MATERIALS', resign: 'RESIGNATIONS', me: 'PROFILE' };
   var V = {};
   V.home = function () {
     var myOpen = D.tasks.filter(function (t) { return (t.assigned_to === me.id || (t.team && t.created_by !== me.id && !acked(t, me.id))) && t.status !== 'done'; }).length;
@@ -344,6 +344,123 @@
     h += rows.length ? rows.map(function (c) { return '<button class="item" data-client="' + c.id + '"><div class="t">' + esc(c.name) + '</div><div class="m">' + pill(c.status, T('cs.' + c.status)) + (c.contact ? '<span>' + esc(c.contact) + '</span>' : '') + (c.phone ? '<span dir="ltr">' + esc(c.phone) + '</span>' : '') + '</div><div class="cmeta"><div class="avs">' + membersOf(c.id).slice(0, 5).map(avatar).join('') + '</div><span>' + openLbl(D.tasks.filter(function (t) { return t.client_id === c.id && t.status !== 'done'; }).length) + '</span></div></button>'; }).join('') : EMPTY();
     return h;
   };
+
+  /* ---------- client materials: photo / video / link cards. Admins add and remove, everyone else only views ---------- */
+  function matHost(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+  function matGuess(u) {
+    if (/\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u)) return 'photo';
+    if (/(youtube\.com|youtu\.be|vimeo\.com|tiktok\.com|instagram\.com\/(reel|tv)|\.(mp4|mov|webm)(\?|#|$))/i.test(u)) return 'video';
+    return 'link';
+  }
+  function matThumb(m) {
+    var u = m.url || '', id;
+    if ((id = (u.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/)([\w-]{11})/) || [])[1])) return 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
+    if ((id = (u.match(/drive\.google\.com\/file\/d\/([\w-]+)/) || u.match(/drive\.google\.com\/(?:open|uc)\?[^#]*id=([\w-]+)/) || [])[1])) return 'https://drive.google.com/thumbnail?id=' + id + '&sz=w480';
+    if (m.kind === 'photo' && /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u)) return u;
+    return '';
+  }
+  var MATICON = { photo: '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10.5" r="1.6"/><path d="M4 17l5-4.5 3.5 3L16 12l4.5 4.5"/>', video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/>', link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>' };
+  function matIcon(k) { return '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + MATICON[k] + '</svg>'; }
+  function matKindLbl(k) { return k === 'photo' ? L('Photo', 'صورة') : k === 'video' ? L('Video', 'فيديو') : L('Link', 'رابط'); }
+  function matsOf(cid) { return (D.client_materials || []).filter(function (m) { return m.client_id === cid; }); }
+  var SIGN = {}, matView = null;
+  function matSrc(m) { return m.path ? (SIGN[m.path] && SIGN[m.path].exp > Date.now() ? SIGN[m.path].url : '') : m.url; }
+  function matCard(m, adm) {
+    var th = m.path ? '' : matThumb(m), isF = !!m.path, vid = isF && /^video\//.test(m.mime || ''), src = matSrc(m);
+    var media = isF && src ? (vid ? '<video src="' + esc(src) + '#t=0.1" preload="metadata" muted playsinline></video>' : '<img src="' + esc(src) + '" alt="" referrerpolicy="no-referrer">') : (th ? '<img src="' + esc(th) + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">' : '');
+    var kind = m.kind;
+    return '<div class="mcard"><a class="mtile" ' + (isF ? 'data-mpath="' + esc(m.path) + '" data-mvid="' + (vid ? 1 : 0) + '" href="' + (src ? esc(src) : '#') + '"' : 'href="' + esc(m.url) + '"') + ' target="_blank" rel="noopener noreferrer"><span class="mth">' + matIcon(kind) + media + '</span><b>' + esc(m.title) + '</b><small>' + matKindLbl(kind) + ' · ' + (isF ? (m.bytes ? '<i dir="ltr">' + (m.bytes > 1048576 ? (m.bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(m.bytes / 1024)) + ' KB') + '</i>' : L('File', 'ملف')) : '<i dir="ltr">' + esc(matHost(m.url)) + '</i>') + '</small></a>' + (adm ? '<button type="button" class="mdel" data-mdel2="' + m.id + '" aria-label="' + T('delete') + '">×</button>' : '') + '</div>';
+  }
+  async function matSign(ms) {
+    var need = ms.filter(function (m) { return m.path && !(SIGN[m.path] && SIGN[m.path].exp > Date.now() + 60000); }).map(function (m) { return m.path; });
+    if (!need.length) return;
+    try { var r = await Store.files.signed(need); Object.keys(r).forEach(function (k) { SIGN[k] = { url: r[k], exp: Date.now() + 50 * 60000 }; }); } catch (e) {}
+  }
+  var USAGE = null;
+  function fmtB(b) { b = Number(b) || 0; return b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(b >= 10485760 ? 0 : 1) + ' MB' : Math.max(0, Math.round(b / 1024)) + ' KB'; }
+  function meterRow(label, used, limMB) {
+    var lim = limMB * 1048576, pc = Math.min(100, used / lim * 100), warn = pc >= 80;
+    return '<div class="umt' + (warn ? ' warn' : '') + '"><div class="umh"><span>' + label + '</span><b dir="ltr">' + fmtB(used) + ' / ' + (limMB >= 1024 ? (limMB / 1024) + ' GB' : limMB + ' MB') + '</b></div><i class="umb"><u style="width:' + Math.max(pc > 0 ? 1.5 : 0, pc).toFixed(1) + '%"></u></i>' + (warn ? '<small>' + (pc >= 100 ? L('Full. Uploads will fail until space is freed or the plan is upgraded.', 'خلص. الرفع هيفشل لحد ما تفضي مساحة أو تغيّر الباقة.') : L('Almost full. Delete old files or upgrade the plan.', 'قربت تخلص. امسح ملفات قديمة أو غيّر الباقة.')) + '</small>' : '') + '</div>';
+  }
+  function meterHtml() {
+    if (!isAdm()) return '';
+    var C = window.CRM_CONFIG || {};
+    if (!USAGE) return '<div id="umeter" class="umeter"></div>';
+    return '<div id="umeter" class="umeter">' + meterRow(L('File storage', 'مساحة الملفات'), USAGE.files_bytes, C.storageLimitMB || 1024) + meterRow(L('Database', 'قاعدة البيانات'), USAGE.db_bytes, C.dbLimitMB || 500) + '<p class="sub umnote">' + L('Free plan limits. Used space is counted from what is really stored.', 'حدود الباقة المجانية. المساحة المستخدمة محسوبة من الملفات الفعلية.') + '</p></div>';
+  }
+  function meterLoad(force) {
+    if (!isAdm()) return;
+    if (!force && USAGE && Date.now() - USAGE.t < 30000) return;
+    Store.usage().then(function (u) { USAGE = u; USAGE.t = Date.now(); var el = $('#umeter'); if (el) el.outerHTML = meterHtml(); }).catch(function () {});
+  }
+  V.materials = function () {
+    var cs = D.clients.slice().sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
+    var h = '<h1>' + L('Client materials', 'ملفات العملاء') + '</h1>' + meterHtml();
+    setTimeout(function () { meterLoad(false); }, 0);
+    if (!cs.length) return h + EMPTY();
+    return h + '<p class="sub">' + (isAdm() ? L('Photos, videos and links for each client. Tap a client to open.', 'صور وفيديوهات وروابط لكل عميل. دوس على العميل.') : L('Photos, videos and links for each client. View only.', 'صور وفيديوهات وروابط لكل عميل. للعرض فقط.')) + '</p>' + cs.map(function (c) {
+      var ms = matsOf(c.id), n = ms.length;
+      return '<button class="item" data-mat="' + c.id + '"><div class="t">' + esc(c.name) + '</div><div class="m"><span>' + (n ? n + ' ' + L(n === 1 ? 'item' : 'items', 'ملف') : L('Nothing added yet', 'لسه مفيش ملفات')) + '</span></div></button>';
+    }).join('');
+  };
+  async function matSheet(cid) {
+    var c = D.clients.filter(function (x) { return x.id === cid; })[0]; if (!c) return;
+    var ms = matsOf(cid).sort(function (a, b) { return (b.created_at || '').localeCompare(a.created_at || ''); }), adm = isAdm();
+    await matSign(ms);
+    var y = sheetOpen && matView === cid ? $('#sheet').scrollTop : 0;
+    openSheet('<h2>' + esc(c.name) + '</h2>' + (ms.length ? '<div class="mgrid">' + ms.map(function (m) { return matCard(m, adm); }).join('') + '</div>' : '<div class="calnone">' + L('No files yet.', 'مفيش ملفات لسه.') + '</div>') + (adm ? '<button class="btn big" id="madd" style="margin-top:16px">' + L('Add material', 'ضيف ملف') + '</button>' : ''));
+    matView = cid; if (y) $('#sheet').scrollTop = y;
+    if ($('#madd')) $('#madd').onclick = function () { matForm(cid); };
+    [].slice.call(document.querySelectorAll('#sheetin [data-mdel2]')).forEach(function (b) {
+      b.onclick = function () {
+        if (!b.dataset.arm) { b.dataset.arm = '1'; b.textContent = L('Delete?', 'تمسح؟'); b.classList.add('arm'); setTimeout(function () { if (b.isConnected) { b.dataset.arm = ''; b.textContent = '×'; b.classList.remove('arm'); } }, 3500); return; }
+        var m = D.client_materials.filter(function (x) { return x.id === b.dataset.mdel2; })[0];
+        act(async function () { if (m && m.path) { try { await Store.files.remove(m.path); } catch (e) {} } await Store.remove('client_materials', b.dataset.mdel2); }, 'saved').then(function () { if (USAGE) USAGE.t = 0; matSheet(cid); });
+      };
+    });
+  }
+  var MAXMB = 50, OKMIME = /^(image\/(jpeg|png|webp|gif|heic|heif)|video\/(mp4|quicktime|webm))$/;
+  function matForm(cid) {
+    if (!isAdm()) return;
+    var cs = D.clients.slice().sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
+    if (!cs.length) { toast(L('Add a client first.', 'ضيف عميل الأول.')); return; }
+    openSheet('<h2>' + L('Add material', 'ضيف ملف') + '</h2><label class="fld"><span>' + L('Client', 'العميل') + '</span><select id="mc">' + cs.map(function (c) { return '<option value="' + c.id + '"' + (c.id === cid ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="fld"><span>' + L('Upload a photo or video (up to 50 MB)', 'ارفع صورة أو فيديو (لحد 50 ميجا)') + '</span><input id="mf" type="file" accept="image/*,video/*"></label>' +
+      '<label class="fld"><span>' + L('Or paste a link (Drive, YouTube)', 'أو حط رابط (درايف، يوتيوب)') + '</span><input id="mu" dir="ltr" inputmode="url" placeholder="https://"></label>' +
+      '<div class="two"><label class="fld"><span>' + L('Name', 'الاسم') + '</span><input id="mt" maxlength="120"></label><label class="fld" id="mkw"><span>' + L('Type', 'النوع') + '</span><select id="mk"><option value="photo">' + matKindLbl('photo') + '</option><option value="video">' + matKindLbl('video') + '</option><option value="link" selected>' + matKindLbl('link') + '</option></select></label></div>' +
+      '<p class="sub" id="mmsg" style="min-height:1.2em"></p><button class="btn big" id="ok">' + T('save') + '</button>');
+    matView = null;
+    var touched = false; $('#mk').onchange = function () { touched = true; };
+    $('#mu').oninput = function () { if (!touched) { var u = $('#mu').value.trim(); if (/^https?:\/\//i.test(u)) $('#mk').value = matGuess(u); } };
+    $('#mf').onchange = function () {
+      var fl = $('#mf').files[0]; if (!fl) return;
+      if (fl.size > MAXMB * 1048576) { $('#mmsg').textContent = L('This file is over 50 MB. Put it on Drive or YouTube and paste the link.', 'الملف أكبر من 50 ميجا. ارفعه على درايف أو يوتيوب وحط الرابط.'); $('#mf').value = ''; return; }
+      if (!OKMIME.test(fl.type || '')) { $('#mmsg').textContent = L('Only photos (JPG, PNG, WebP, GIF, HEIC) and videos (MP4, MOV, WebM).', 'صور (JPG, PNG, WebP, GIF, HEIC) وفيديو (MP4, MOV, WebM) بس.'); $('#mf').value = ''; return; }
+      $('#mmsg').textContent = ''; $('#mk').value = /^video\//.test(fl.type) ? 'video' : 'photo'; touched = true;
+      if (!$('#mt').value) $('#mt').value = fl.name.replace(/\.[^.]+$/, '').slice(0, 120);
+    };
+    $('#ok').onclick = async function () {
+      var fl = $('#mf').files[0], u = f('#mu').trim(), t = f('#mt').trim(), k = f('#mk'), c = f('#mc'), btn = $('#ok');
+      if (!fl && !u) { $('#mmsg').textContent = L('Pick a file or paste a link.', 'اختار ملف أو حط رابط.'); return; }
+      var row = { client_id: c, kind: k, title: '' }, path = null;
+      if (fl) {
+        if (fl.size > MAXMB * 1048576 || !OKMIME.test(fl.type || '')) return;
+        var ext = (fl.name.match(/\.([A-Za-z0-9]{1,5})$/) || [, fl.type.split('/')[1] === 'quicktime' ? 'mov' : fl.type.split('/')[1]])[1].toLowerCase();
+        path = c + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '' + Math.random().toString(16).slice(2)) + '.' + ext;
+        row.path = path; row.mime = fl.type; row.bytes = fl.size; row.kind = /^video\//.test(fl.type) ? 'video' : 'photo'; row.title = (t || fl.name.replace(/\.[^.]+$/, '') || matKindLbl(row.kind)).slice(0, 120);
+      } else {
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        if (!goodUrl(u) || /\s/.test(u)) { toast(T('a.badurl')); return $('#mu').focus(); }
+        row.url = u; row.title = (t || matHost(u) || L('Link', 'رابط')).slice(0, 120);
+      }
+      btn.disabled = true; btn.textContent = fl ? L('Uploading…', 'بيترفع…') : T('save');
+      var ok = await act(async function () {
+        if (fl) await Store.files.upload(path, fl);
+        try { await Store.insert('client_materials', row); } catch (e) { if (fl) { try { await Store.files.remove(path); } catch (e2) {} } throw e; }
+      }, 'saved');
+      if (ok) { if (USAGE) USAGE.t = 0; if (ORDER[cur] !== 'materials') goto(ORDER.indexOf('materials')); matSheet(c); } else { btn.disabled = false; btn.textContent = T('save'); $('#mmsg').textContent = L('Could not save. Check the connection and try again.', 'محصلش حفظ. اتأكد من الإنترنت وجرّب تاني.'); }
+    };
+  }
   V.resign = function () {
     var rows = mineOrAll(D.resignations);
     var h = '<h1>' + T('resign') + '</h1><p class="sub">' + T('resign.intro') + '</p>' + scopeBar();
@@ -415,7 +532,7 @@
   };
 
   /* ---------- render + transitions ---------- */
-  var inPanel = false, QUICK = { expenses: 1, assets: 1, tasks: 1, leaves: 1, clients: 1, resign: 1 };
+  var inPanel = false, QUICK = { expenses: 1, assets: 1, tasks: 1, leaves: 1, clients: 1, resign: 1, materials: 1 };
   function render(dir) {
     if (!inPanel) return;
     var stage = $('#stage'), id = ORDER[cur], old = [].slice.call(stage.querySelectorAll('.panel')).pop();
@@ -423,7 +540,7 @@
     var keep = old && old.dataset.id === id ? old.scrollTop : 0; p.dataset.id = id; p.dataset.n = ('0') + (I18N.lang === 'ar' ? AD[cur + 1] : (cur + 1));
     [].slice.call(stage.querySelectorAll('.panel')).forEach(function (x) { if (x !== old) x.remove(); });
     stage.appendChild(p); p.scrollTop = keep;
-    $('#addb').hidden = !QUICK[id]; bell();
+    $('#addb').hidden = !QUICK[id] || ((id === 'clients' || id === 'materials') && !isAdm()); bell();
     if (old) {
       if (dir && dir !== 'open' && old.animate) {
         /* page turn: short and snappy, small travel. New page comes from its own side (right = forward, left = back), old one steps back. Transforms and opacity only. */
@@ -823,13 +940,14 @@
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
     else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; render(0); }
     else if (d.go) goto(ORDER.indexOf(d.go));
     else if (d.task) taskDetail(d.task);
     else if (d.leave) leaveDetail(d.leave);
+    else if (d.mat) matSheet(d.mat);
     else if (d.client) clientDetail(d.client);
     else if (d.resign) resignDetail(d.resign);
     else if (d.expense) expenseDetail(d.expense);
@@ -863,7 +981,7 @@
   $('#stage').addEventListener('click', function (e) { var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(); var pwb = e.target.closest('#mpw'); if (pwb) return pwSheet(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
 
   function toggleAttend() { var open = D.attendance.filter(function (r) { return r.user_id === me.id && !r.check_out; })[0]; act(function () { return open ? Store.update('attendance', open.id, { check_out: new Date().toISOString() }) : Store.insert('attendance', {}); }, open ? 'att.bye' : 'att.hi'); }
-  function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
+  function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'materials') matForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
   function toggleLang() { I18N.set(I18N.lang === 'ar' ? 'en' : 'ar'); chrome(); if (me) { render(0); buildMenu(); if (dial) dial.set(DI(cur)); } }
   function chrome() { applyText(); if (window.__theme) window.__theme(document.documentElement.getAttribute('data-theme') || 'light'); $('#applang').textContent = T('lang'); $('#authlang').textContent = T('lang'); $('#authgo').textContent = T('auth.go.in'); var d = $('#demobar'); $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout'); if (Store.mode === 'demo' && me) { d.hidden = false; d.innerHTML = '<span>' + T('demo.bar') + '</span><button id="dreset">' + T('demo.reset') + '</button>'; $('#dreset').onclick = function () { Store.resetDemo(); location.reload(); }; } else d.hidden = true; }
   function theme(t) { document.documentElement.setAttribute('data-theme', t); try { localStorage.setItem('crm.theme', t); } catch (e) {} [].forEach.call(document.querySelectorAll('meta[name=theme-color]'), function (m) { m.removeAttribute('media'); m.setAttribute('content', t === 'dark' ? '#0E0E10' : '#FFFFFF'); }); var b = $('#apptheme'); if (b) b.textContent = t === 'dark' ? (I18N.lang === 'ar' ? 'الوضع الفاتح' : 'Light mode') : (I18N.lang === 'ar' ? 'الوضع الليلي' : 'Dark mode'); }
@@ -897,7 +1015,9 @@
     if (Store.mode === 'live') {
       var dirty = false, busy = false, deb = null;
       var pull = function () {
-        if (!me || busy) return; if (sheetOpen) { dirty = true; return; }
+        if (!me || busy) return;
+        if (sheetOpen && matView) { busy = true; load().then(function () { if (matView) matSheet(matView); }).catch(function () {}).then(function () { busy = false; }); return; }
+        if (sheetOpen) { dirty = true; return; }
         busy = true; dirty = false;
         load().then(function () { bell(); if (!sheetOpen) render(0); else dirty = true; }).catch(function () {}).then(function () { busy = false; });
       };

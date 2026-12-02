@@ -8,7 +8,7 @@
   var realLS = window.localStorage, LS = realLS;
   /* in-memory stand-in for localStorage: the tryout demo never touches saved data or the real session */
   function memLS() { var d = {}; return { getItem: function (k) { return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null; }, setItem: function (k, v) { d[k] = String(v); }, removeItem: function (k) { delete d[k]; }, key: function (i) { return Object.keys(d)[i] || null; }, get length() { return Object.keys(d).length; } }; }
-  var TABLES = ['tasks', 'task_comments', 'leaves', 'resignations', 'clients', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
+  var TABLES = ['client_materials', 'tasks', 'task_comments', 'leaves', 'resignations', 'clients', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
   var me = null; // current profile {id,email,name,role}
 
   function uid() { return (crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now() + Math.random().toString(16).slice(2)); }
@@ -128,6 +128,16 @@
         var zahra = { id: uid(), created_by: boss.id, name: SL('Zahra Dental', 'عيادات زهرة'), contact: SL('Dr. Zahra', 'د. زهرة'), phone: '+201000000003', email: '', status: 'active', notes: SL('Weekly social posts and a Ramadan campaign.', 'بوستات أسبوعية وحملة رمضان.'), created_at: ago(20) };
         var pixel = { id: uid(), created_by: boss.id, name: SL('Pixel Studio', 'بيكسل ستوديو'), contact: SL('Tamer', 'تامر'), phone: '+201000000004', email: '', status: 'paused', notes: SL('Paused until next quarter.', 'موقوف لحد الربع الجاي.'), created_at: ago(40) };
         cs.push(zahra, pixel); demo.saveT('clients', cs);
+        (function () {
+          var first = cs[0], ago2 = function (n) { return new Date(Date.now() - n * 864e5).toISOString(); };
+          var mats = [
+            { id: uid(), client_id: zahra.id, user_id: boss.id, kind: 'photo', title: SL('Clinic front, June shoot', 'واجهة العيادة، تصوير يونيو'), url: 'https://images.example.com/zahra/front.jpg', created_at: ago2(6) },
+            { id: uid(), client_id: zahra.id, user_id: boss.id, kind: 'video', title: SL('Ramadan teaser, final cut', 'تيزر رمضان، النسخة النهائية'), url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', created_at: ago2(4) },
+            { id: uid(), client_id: zahra.id, user_id: boss.id, kind: 'link', title: SL('Brand folder on Drive', 'فولدر الهوية على درايف'), url: 'https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz', created_at: ago2(3) }
+          ];
+          if (first && first.id !== zahra.id) mats.push({ id: uid(), client_id: first.id, user_id: boss.id, kind: 'link', title: SL('Menu photos', 'صور المنيو'), url: 'https://drive.google.com/drive/folders/1MenuPhotos', created_at: ago2(2) });
+          demo.saveT('client_materials', mats);
+        })();
         var nour = cs.filter(function (c) { return c.name === SL('Nour Bakery', 'مخبز نور'); })[0], atlas = cs.filter(function (c) { return c.name === SL('Atlas Fitness', 'أطلس فيتنس'); })[0];
         var cm = function (c, u) { return { id: uid(), client_id: c.id, user_id: u.id, created_at: ago(5) }; };
         demo.saveT('client_members', [cm(nour, sara), cm(nour, hana), cm(nour, nada), cm(atlas, omar), cm(atlas, karim), cm(zahra, hana), cm(zahra, nada), cm(zahra, sara)]);
@@ -171,6 +181,18 @@
     if (!r.ok) { var m = (j && (j.msg || j.message || j.error_description || j.error)) || ('HTTP ' + r.status); var e = new Error(m); e.status = r.status; throw e; }
     return j;
   }
+  var BUCKET = 'client-materials';
+  async function stFetch(path, opt) {
+    if (tok && Date.now() > tok.exp) await refresh();
+    var h = { apikey: CFG.supabaseKey, Authorization: 'Bearer ' + (tok ? tok.access : CFG.supabaseKey) };
+    for (var k in (opt.headers || {})) h[k] = opt.headers[k];
+    var r = await fetch(base + '/storage/v1' + path, { method: opt.method || 'GET', headers: h, body: opt.body });
+    if (r.status === 401 && await refresh()) { h.Authorization = 'Bearer ' + tok.access; r = await fetch(base + '/storage/v1' + path, { method: opt.method || 'GET', headers: h, body: opt.body }); }
+    var txt = await r.text(), j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+    if (!r.ok) { var e = new Error((j && (j.message || j.error)) || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+    return j;
+  }
+  var demoFiles = {};   // demo mode: uploaded files live only in this tab's memory
   var remote = {
     signIn: async function (o) {
       var em = o.email.toLowerCase(), left = lockLeft(lockGet(em));
@@ -233,6 +255,28 @@
       await Store.signIn({ email: me.email, password: cur });   // re-checks the current password; wrong tries count toward the lock
       if (live) { await api('/auth/v1/user', { method: 'PUT', body: { password: next } }); return; }
       var u = demo.users(); u.forEach(function (x) { if (x.id === me.id) x.pw = next; }); demo.saveUsers(u);
+    },
+    usage: async function () {   // admins only: { files_bytes, files_count, db_bytes }
+      if (live) return api('/rest/v1/rpc/usage_stats', { method: 'POST', body: {} });
+      var mats = demo.t('client_materials'), fb = 0, fc = 0; mats.forEach(function (m) { if (m.path) { fb += Number(m.bytes) || 0; fc++; } });
+      return { files_bytes: fb, files_count: fc, db_bytes: 9 * 1048576 };
+    },
+    files: {
+      upload: async function (path, file) {
+        if (!live) { demoFiles[path] = URL.createObjectURL(file); return; }
+        await stFetch('/object/' + BUCKET + '/' + path, { method: 'POST', body: file, headers: { 'Content-Type': file.type || 'application/octet-stream', 'x-upsert': 'false', 'cache-control': '3600' } });
+      },
+      remove: async function (path) {
+        if (!live) { delete demoFiles[path]; return; }
+        await stFetch('/object/' + BUCKET + '/' + path, { method: 'DELETE' });
+      },
+      signed: async function (paths) {   // -> { path: url }, links valid for 1 hour
+        var out = {}; if (!paths.length) return out;
+        if (!live) { paths.forEach(function (p) { if (demoFiles[p]) out[p] = demoFiles[p]; }); return out; }
+        var j = await stFetch('/object/sign/' + BUCKET, { method: 'POST', body: JSON.stringify({ expiresIn: 3600, paths: paths }), headers: { 'Content-Type': 'application/json' } });
+        (j || []).forEach(function (x) { if (x.signedURL) out[x.path] = base + '/storage/v1' + x.signedURL; });
+        return out;
+      }
     },
     realtime: {
       start: function (cb) { if (!live) return; RT.cb = cb; RT.stopped = false; if (!RT.ws) rtOpen(); },
