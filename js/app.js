@@ -123,6 +123,17 @@
   async function pickStar(uid) { var old = curStar(); var ok = await act(async function () { if (old) await Store.remove('stars', old.id); await Store.insert('stars', { user_id: uid, week_start: weekStart(), picked_by: me.id }); await notify([uid], 'star', 'home', ''); }, 'star.set'); if (ok) closeSheet(); }
 
   /* ---------- notifications, decisions, profile, report ---------- */
+  var pendReq = function () { return isAdm() ? (D.account_requests || []).filter(function (r) { return r.status === 'pending'; }).length : 0; };
+  function accSheet() {
+    var rows = (D.account_requests || []).filter(function (r) { return r.status === 'pending'; }).sort(function (a, b) { return a.created_at.localeCompare(b.created_at); });
+    var own = (me.email || '').toLowerCase() === 'yvssin.shdw@gmail.com';
+    openSheet('<h2>' + T('acc.h') + '</h2>' + (own ? '' : '<p class="sub">' + T('acc.owner') + '</p>') +
+      (rows.length ? rows.map(function (r) {
+        return '<div class="item" style="cursor:default"><div class="t" dir="ltr" style="text-align:start">' + esc(r.email) + '</div><div class="m"><span>' + T('role.' + r.requested_role) + '</span><span>' + I18N.ago(r.created_at) + '</span></div>' +
+          (own ? '<div class="acts" style="margin-top:10px"><button class="btn" data-acc="' + r.id + ':1">' + T('approve') + '</button><button class="btn ghost danger" data-acc="' + r.id + ':0">' + T('reject') + '</button></div>' : '') + '</div>';
+      }).join('') : '<div class="chempty">' + T('acc.none') + '</div>'));
+    D.notifications.forEach(function (n) { if (n.kind === 'account_request' && !n.read && n.user_id === me.id) { n.read = true; Store.update('notifications', n.id, { read: true }).catch(function () {}); } });
+  }
   var admins = function () { return profiles.filter(function (p) { return p.role === 'admin'; }).map(function (p) { return p.id; }); };
   function notify(ids, kind, ref, subject) {
     var seen = {}; return Promise.all(ids.filter(function (x) { if (!x || x === me.id || seen[x]) return false; seen[x] = 1; return true; }).map(function (uid) { return Store.insert('notifications', { user_id: uid, kind: kind, ref: ref, subject: subject || '', actor: me.id, read: false }); }));
@@ -132,10 +143,10 @@
   var NSEEN = null;
   function osPing() {
     var un = unread(); if (!NSEEN) { NSEEN = {}; un.forEach(function (n) { NSEEN[n.id] = 1; }); return; }
-    un.forEach(function (n) { if (NSEEN[n.id]) return; NSEEN[n.id] = 1; try { if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { r.showNotification('Shadows', { body: nameOf(n.actor) + ' ' + T('n.' + n.kind), tag: 'n-' + n.id }); }); } catch (e) {} });
+    un.forEach(function (n) { if (NSEEN[n.id]) return; NSEEN[n.id] = 1; try { if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { r.showNotification('Shadows', { body: notifText(n), tag: 'n-' + n.id }); }); } catch (e) {} });
   }
-  function bell() { osPing(); var n = unread().length + overdueInv().length, b = $('#belln'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#burgerdot').hidden = !n; }
-  function notifText(n) { var sub = n.subject; if (n.kind === 'leave_req') sub = T('lt.' + n.subject); else if (n.kind === 'leave_decided' || n.kind === 'resign_decided' || n.kind === 'expense_decided') sub = T('d.' + n.subject); return esc(nameOf(n.actor)) + ' ' + T('n.' + n.kind) + (sub ? ': ' + esc(sub) : ''); }
+  function bell() { osPing(); var n = unread().length + overdueInv().length, b = $('#belln'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#burgerdot').hidden = !n; chatFab(); }
+  function notifText(n) { if (n.kind === 'account_request') return T('n.account_request') + (n.subject ? ': ' + esc(n.subject) : ''); var sub = n.subject; if (n.kind === 'leave_req') sub = T('lt.' + n.subject); else if (n.kind === 'leave_decided' || n.kind === 'resign_decided' || n.kind === 'expense_decided') sub = T('d.' + n.subject); return esc(nameOf(n.actor)) + ' ' + T('n.' + n.kind) + (sub ? ': ' + esc(sub) : ''); }
   function notifCenter() {
     var rows = D.notifications.filter(function (n) { return n.user_id === me.id; }).slice(0, 40);
     var ovh = overdueInv().map(function (v) { return '<button class="item unread" data-client="' + v.client_id + '"><div class="t">' + L('Invoice overdue', 'فاتورة متأخرة') + ': ' + esc(v.title) + ' · ' + money(v.amount) + '</div><div class="m"><span>' + esc(clientName(v.client_id)) + '</span><span>' + I18N.date(v.due_date) + '</span></div></button>'; }).join('');
@@ -237,8 +248,8 @@
   /* ---------- data ---------- */
   async function load() {
     profiles = await Store.profiles();
-    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages'];
-    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials' || n === 'chat_messages') return []; throw e; }); }));
+    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages', 'account_requests'];
+    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials' || n === 'chat_messages' || n === 'account_requests') return []; throw e; }); }));
     names.forEach(function (n, i) { D[n] = res[i]; });
     autoStop();
   }
@@ -270,7 +281,7 @@
     var need = isMgr() ? pend + D.expenses.filter(function (r) { return r.status === 'pending'; }).length + D.resignations.filter(function (r) { return r.status === 'pending'; }).length : 0;
     var used = D.leaves.filter(function (l) { return l.user_id === me.id && l.type === 'annual' && l.status !== 'rejected' && l.status !== 'cancelled'; }).reduce(function (a, l) { return a + (l.days || 0); }, 0);
     var tot = CFG.annualLeaveDays || 21, left = Math.max(0, tot - used);
-    var h = '<h1>' + T('hi') + ' ' + esc((me.name || '').split(' ')[0]) + '</h1><button class="item" data-act="gsearch" style="margin:4px 0 14px;color:var(--mut)">' + L('Search tasks, clients, people', 'ابحث في المهام والعملاء والفريق') + '</button>' + '<button class="item" data-go="chat" style="margin:0 0 14px"><div class="t">' + L(isAdm() ? 'Chat with the team' : 'Chat with the admins', isAdm() ? 'شات الفريق' : 'شات الأدمنز') + (chatBadge() ? ' <span class="cdot">' + chatBadge() + '</span>' : '') + '</div></button>' + banners() + '<div class="grid">' +
+    var h = '<h1>' + T('hi') + ' ' + esc((me.name || '').split(' ')[0]) + '</h1><button class="item" data-act="gsearch" style="margin:4px 0 14px;color:var(--mut)">' + L('Search tasks, clients, people', 'ابحث في المهام والعملاء والفريق') + '</button>' + '<button class="item" data-go="chat" style="margin:0 0 14px"><div class="t">' + L(isAdm() ? 'Chat with the team' : 'Chat with the admins', isAdm() ? 'شات الفريق' : 'شات الأدمنز') + (chatBadge() ? ' <span class="cdot">' + chatBadge() + '</span>' : '') + '</div></button>' + banners() + (isAdm() && pendReq() ? '<button class="item" data-act="accreq" style="margin:0 0 14px"><div class="t">' + T('acc.h') + ' <span class="cdot">' + pendReq() + '</span></div><div class="m"><span>' + T('acc.line') + '</span></div></button>' : '') + '<div class="grid">' +
       '<div class="kpi red"><b>' + (isMgr() ? need : myOpen) + '</b><span>' + (isMgr() ? T('k.pending') : T('k.tasks')) + '</span></div>' +
       '<div class="kpi"><b>' + (isMgr() ? allOpen : pend) + '</b><span>' + (isMgr() ? T('k.tasks') : T('k.leaves')) + '</span></div>' +
       '<div class="kpi"><b>' + act + '</b><span>' + T('k.clients') + '</span></div>' +
@@ -402,6 +413,8 @@
   /* ---------- chat: one private thread per employee, shared with the admins ---------- */
   var chatView = null;
   function chatBadge() { return isAdm() ? profiles.filter(function (p) { return p.role !== 'admin'; }).reduce(function (a, p) { return a + chatUnread(p.id); }, 0) : chatUnread(me.id); }
+  /* v114: fixed chat bubble on the main screen */
+  function chatFab() { var b = $('#chatfab'); if (!b) return; var on = inPanel && ORDER[cur] === 'home'; b.hidden = !on; var n = on ? chatBadge() : 0, e = $('#chatfabn'); e.hidden = !n; e.textContent = n > 9 ? '9+' : n; }
   function seenMap() { try { return JSON.parse(localStorage.getItem('crm.chatseen.' + me.id) || '{}'); } catch (e) { return {}; } }
   function threadMsgs(uid) { return (D.chat_messages || []).filter(function (m) { return m.thread_user === uid; }).sort(function (a, b) { return a.created_at.localeCompare(b.created_at); }); }
   function chatUnread(uid) { var seen = seenMap()[uid] || ''; return threadMsgs(uid).filter(function (x) { return x.sender !== me.id && x.created_at > seen; }).length; }
@@ -692,6 +705,7 @@
   $('#menulist').onclick = function (e) { var b = e.target.closest('[data-mi]'); if (!b) return; closeMenu(); goto(+b.dataset.mi); };
   $('#mout2').onclick = function () { closeMenu(); logout(); };
   $('#addb').onclick = function () { quickAdd(); };
+  $('#chatfab').onclick = function () { goto(ORDER.indexOf('chat')); };
 
   /* ---------- forms ---------- */
   function f(sel) { return ($(sel, $('#sheetin')) || {}).value || ''; }
@@ -988,11 +1002,12 @@
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
     else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; render(0); }
     else if (d.chat) chatOpen(d.chat);
+    else if (d.acc) { var qa = d.acc.split(':'); t.disabled = true; act(function () { return Store.decideAccount(qa[0], qa[1] === '1'); }, 'saved').then(function (ok) { if (ok) { var left = pendReq(); if (left) accSheet(); else closeSheet(); } else accSheet(); }); }
     else if (d.go) goto(ORDER.indexOf(d.go));
     else if (d.task) taskDetail(d.task);
     else if (d.leave) leaveDetail(d.leave);
@@ -1016,6 +1031,7 @@
     else if (d.act === 'bcast') bcastSheet();
     else if (d.act === 'star') starSheet();
     else if (d.act === 'gsearch') searchSheet();
+    else if (d.act === 'accreq') accSheet();
     else if (d.act === 'chsend') chatSend();
     else if (d.act === 'csv') exportCSV();
     else if (d.act === 'report') reportSheet();
@@ -1033,7 +1049,7 @@
   function toggleAttend() { var open = D.attendance.filter(function (r) { return r.user_id === me.id && !r.check_out; })[0]; act(function () { return open ? Store.update('attendance', open.id, { check_out: new Date().toISOString() }) : Store.insert('attendance', {}); }, open ? 'att.bye' : 'att.hi'); }
   function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'materials') matForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
   function toggleLang() { I18N.set(I18N.lang === 'ar' ? 'en' : 'ar'); chrome(); if (me) { render(0); buildMenu(); dset(DI(cur)); } }
-  function chrome() { applyText(); if (window.__theme) window.__theme(document.documentElement.getAttribute('data-theme') || 'light'); $('#applang').textContent = T('lang'); $('#authlang').textContent = T('lang'); $('#authgo').textContent = T('auth.go.in'); var d = $('#demobar'); $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout'); if (Store.mode === 'demo' && me) { d.hidden = false; d.innerHTML = '<span>' + T('demo.bar') + '</span><button id="dreset">' + T('demo.reset') + '</button>'; $('#dreset').onclick = function () { Store.resetDemo(); location.reload(); }; } else d.hidden = true; }
+  function chrome() { applyText(); if (window.__theme) window.__theme(document.documentElement.getAttribute('data-theme') || 'light'); $('#applang').textContent = T('lang'); $('#authlang').textContent = T('lang'); $('#authgo').textContent = T('auth.go.in'); var rg = $('#reqgo'); if (rg) rg.textContent = T('auth.req.send'); var rr = $('#reqrole'); if (rr) { rr.children[0].textContent = T('role.employee'); rr.children[1].textContent = T('role.admin'); } var d = $('#demobar'); $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout'); if (Store.mode === 'demo' && me) { d.hidden = false; d.innerHTML = '<span>' + T('demo.bar') + '</span><button id="dreset">' + T('demo.reset') + '</button>'; $('#dreset').onclick = function () { Store.resetDemo(); location.reload(); }; } else d.hidden = true; }
   function theme(t) { document.documentElement.setAttribute('data-theme', t); try { localStorage.setItem('crm.theme', t); } catch (e) {} [].forEach.call(document.querySelectorAll('meta[name=theme-color]'), function (m) { m.removeAttribute('media'); m.setAttribute('content', t === 'dark' ? '#0E0E10' : '#FFFFFF'); }); var b = $('#apptheme'); if (b) b.textContent = t === 'dark' ? (I18N.lang === 'ar' ? 'الوضع الفاتح' : 'Light mode') : (I18N.lang === 'ar' ? 'الوضع الليلي' : 'Dark mode'); }
   $('#apptheme').onclick = function () { theme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); };
   window.__theme = theme; theme(document.documentElement.getAttribute('data-theme') || 'light');
@@ -1047,11 +1063,28 @@
     try { me = await Store.signIn({ email: em, password: pw }); if (!me) { err.textContent = T('auth.confirm'); return; } enter(); }
     catch (x) { var m = String(x && x.message || x), lk = /^locked:(\d+)/.exec(m);
       if (lk) err.textContent = T('auth.locked').replace('{m}', lk[1]);
-      else if (/^bad:(\d+)/.test(m)) err.textContent = T('auth.bad') + ' ' + T('auth.left').replace('{n}', /^bad:(\d+)/.exec(m)[1]);
+      else if (/^bad:(\d+)/.test(m)) { err.textContent = T('auth.bad') + ' ' + T('auth.left').replace('{n}', /^bad:(\d+)/.exec(m)[1]); try { var rst = await Store.accountRequestStatus(em); if (rst === 'pending') err.textContent = T('auth.pending'); else if (rst === 'rejected') err.textContent = T('auth.rejected'); } catch (e2) {} }
       else err.textContent = /bad|invalid/i.test(m) ? T('auth.bad') : /confirm/i.test(m) ? T('auth.confirm') : /invit|database error/i.test(m) ? T('auth.notinvited') : T('auth.err'); }
   };
   $('#demobtn').hidden = false;
   $('#demobtn').onclick = async function () { me = await Store.demoSeed(); enter(); };
+  /* ---------- new account request (goes to the admins; active only after approval) ---------- */
+  var reqRole = 'employee';
+  $('#newaccbtn').onclick = function () { $('#authform').hidden = true; $('#reqform').hidden = false; $('#reqerr').textContent = ''; $('#reqok').textContent = ''; chrome(); };
+  $('#reqback').onclick = function () { $('#reqform').hidden = true; $('#authform').hidden = false; };
+  $('#reqrole').onclick = function (e) { var b = e.target.closest('[data-r]'); if (!b) return; reqRole = b.dataset.r; [].forEach.call($('#reqrole').children, function (x) { x.classList.toggle('on', x === b); }); };
+  $('#reqform').onsubmit = async function (e) {
+    e.preventDefault(); var fm = e.target, em = fm.remail.value.trim(), p1 = fm.rpw.value, p2 = fm.rpw2.value, err = $('#reqerr'), ok = $('#reqok');
+    err.textContent = ''; ok.textContent = '';
+    if (!em || !p1 || !p2) { err.textContent = T('auth.fill'); return; }
+    if (p1 !== p2) { err.textContent = T('auth.mismatch'); return; }
+    if (p1.length < 8) { err.textContent = T('auth.short8'); return; }
+    var btn = $('#reqgo'); btn.disabled = true;
+    try { await Store.requestAccount(em, p1, reqRole); fm.reset(); ok.textContent = T('auth.req.sent'); }
+    catch (x) { var m = String(x && x.message || x);
+      err.textContent = m === 'account_exists' ? T('auth.exists') : m === 'already_pending' ? T('auth.pending') : m === 'short_password' ? T('auth.short8') : T('auth.err'); }
+    btn.disabled = false;
+  };
   async function logout() { document.body.classList.remove('intro'); Store.realtime.stop(); await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; chrome(); }
 
   /* ---------- first-open gate: notifications + microphone must be allowed before entering ---------- */
@@ -1124,7 +1157,7 @@
       if (!me || document.visibilityState !== 'visible') return;
       Store.list('notifications').then(function (rows) {
         var now = rows.filter(function (n) { return n.user_id === me.id && !n.read; }), had = unread().length;
-        if (now.length > had) { load().then(function () { bell(); var n = unread()[0]; if (n) toast(nameOf(n.actor) + ' ' + T('n.' + n.kind)); if (!sheetOpen && !(inPanel && ORDER[cur] === 'chat' && !isAdm())) render(0); else chatPaint(); }); }
+        if (now.length > had) { load().then(function () { bell(); var n = unread()[0]; if (n) toast(notifText(n)); if (!sheetOpen && !(inPanel && ORDER[cur] === 'chat' && !isAdm())) render(0); else chatPaint(); }); }
         else { D.notifications = rows; bell(); }
       }).catch(function () {});
     }, 20000);

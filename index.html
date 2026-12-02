@@ -29,9 +29,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&family=Cairo:wght@400;600;800&family=Reem+Kufi:wght@500;600;700&family=Noto+Naskh+Arabic:wght@500;700&family=Chakra+Petch:wght@500;600&display=swap" rel="stylesheet">
 <style>html,body{margin:0;background:#08080A;color:#F7F5F5}#boot{position:fixed;inset:0;background:#08080A;display:grid;place-items:center;z-index:99}</style>
 <script>try{document.documentElement.setAttribute("data-theme",localStorage.getItem("crm.theme")||"light")}catch(e){}</script>
-<link rel="stylesheet" href="css/app.css?v=113">
-<link rel="stylesheet" href="css/light.css?v=113">
-<link rel="stylesheet" href="css/polish.css?v=113">
+<link rel="stylesheet" href="css/app.css?v=114">
+<link rel="stylesheet" href="css/light.css?v=114">
+<link rel="stylesheet" href="css/polish.css?v=114">
 </head>
 <body>
 <div id="boot"><div class="bootin"><img class="wings" src="assets/owl-wings.webp" alt="" width="1992" height="1152"><img src="assets/wordmark.webp" alt="Shadows" height="30" style="display:block;margin:6px auto 0"><div class="bootw">WE MOVE IN SILENCE.</div></div></div>
@@ -47,7 +47,19 @@
       <label class="fld"><span data-t="auth.pw"></span><input name="password" type="password" autocomplete="current-password" dir="ltr"></label>
       <p class="err" id="autherr" role="alert"></p>
       <button class="btn big" id="authgo" type="submit"></button>
+      <button class="btn ghost" id="newaccbtn" type="button" data-t="auth.up"></button>
       <button class="btn ghost" id="demobtn" type="button" hidden data-t="auth.demo"></button>
+    </form>
+    <form id="reqform" novalidate hidden>
+      <p class="sub" data-t="auth.req.hint"></p>
+      <label class="fld"><span data-t="auth.email"></span><input name="remail" type="email" autocomplete="email" dir="ltr" inputmode="email"></label>
+      <label class="fld"><span data-t="auth.pw"></span><input name="rpw" type="password" autocomplete="new-password" dir="ltr"></label>
+      <label class="fld"><span data-t="auth.pw2"></span><input name="rpw2" type="password" autocomplete="new-password" dir="ltr"></label>
+      <div class="fld"><span data-t="auth.role"></span><div class="chips" id="reqrole"><button type="button" class="chip on" data-r="employee"></button><button type="button" class="chip" data-r="admin"></button></div></div>
+      <p class="err" id="reqerr" role="alert"></p>
+      <p class="err" id="reqok" role="status" style="color:#1B7A3A"></p>
+      <button class="btn big" id="reqgo" type="submit"></button>
+      <button class="btn ghost" id="reqback" type="button" data-t="back"></button>
     </form>
     <button class="lang" id="authlang" type="button"></button><div class="foot brandline">SHADOWS | MEDIA &amp; ADVERTISING</div>
   </div>
@@ -58,6 +70,7 @@
   <div id="intro"><div id="introbrand">WE MOVE IN SILENCE.</div><div id="introhint"></div></div>
   <button id="burger" type="button" aria-label="Menu"><span></span><span></span><span></span><em id="burgerdot" hidden></em></button>
   <button id="addb" type="button" aria-label="+" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button id="chatfab" type="button" aria-label="Chat" hidden><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4c-4.7 0-8.5 3-8.5 6.8 0 2.1 1.2 4 3 5.2L6 20l4.3-2.2c.5.1 1.1.2 1.7.2 4.7 0 8.5-3 8.5-6.9S16.7 4 12 4z"/></svg><em id="chatfabn" hidden></em></button>
   <section id="stage" aria-live="polite"></section>
   <div id="cands" aria-hidden="true"></div>
   <div id="dialcap" aria-live="polite"></div>
@@ -79,11 +92,11 @@
 <div id="sheet" role="dialog" aria-modal="true"><div class="grab"></div><div id="sheetin"></div></div>
 <div id="toast" role="status"></div>
 
-<script src="js/config.js?v=113"></script>
-<script src="js/i18n.js?v=113"></script>
-<script src="js/store.js?v=113"></script>
-<script src="js/dial.js?v=113"></script>
-<script src="js/fx.js?v=113"></script>
-<script src="js/app.js?v=113"></script>
+<script src="js/config.js?v=114"></script>
+<script src="js/i18n.js?v=114"></script>
+<script src="js/store.js?v=114"></script>
+<script src="js/dial.js?v=114"></script>
+<script src="js/fx.js?v=114"></script>
+<script src="js/app.js?v=114"></script>
 </body>
 </html>

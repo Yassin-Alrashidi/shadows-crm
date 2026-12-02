@@ -315,6 +315,18 @@
       return demo.t(t).filter(function (r) { return r[col] === val; });
     },
     remove: async function (t, id) { if (live) return remote.remove(t, id); demo.saveT(t, demo.t(t).filter(function (x) { return x.id !== id; })); },
+    requestAccount: async function (email, password, role) {
+      if (!live) return;   // demo mode: nothing to request
+      return api('/rest/v1/rpc/request_account', { method: 'POST', body: { p_email: email, p_password: password, p_role: role } });
+    },
+    accountRequestStatus: async function (email) {
+      if (!live) return 'none';
+      return api('/rest/v1/rpc/account_request_status', { method: 'POST', body: { p_email: email } });
+    },
+    decideAccount: async function (id, approve) {
+      if (!live) return;
+      return api('/rest/v1/rpc/decide_account', { method: 'POST', body: { p_id: id, p_approve: approve } });
+    },
     setRole: async function (id, role) {
       if (live) return remote.update('profiles', id, { role: role });
       var u = demo.users(); u.forEach(function (x) { if (x.id === id) x.role = role; }); demo.saveUsers(u);

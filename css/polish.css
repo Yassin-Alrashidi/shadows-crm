@@ -427,3 +427,9 @@ html[data-theme=light] .authwings,html[data-theme=light] .bootin img.wings{conte
 #gate .gok{color:var(--red);font-size:22px;font-weight:900}
 #gate .gerr{margin:8px 4px 0;font-size:13px;line-height:1.5;color:var(--red);font-weight:600}
 #gate .gdnd{margin:18px 4px 14px;font-size:12px;color:var(--mut);line-height:1.5}
+
+/* v114: fixed chat bubble on the main screen */
+#chatfab{position:fixed;inset-inline-end:16px;bottom:calc(var(--sab) + 22px);z-index:40;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(180deg,#F5303E,#C20F1C);color:#fff;box-shadow:0 12px 24px -8px rgba(225,24,39,.7),inset 0 1px 0 rgba(255,255,255,.3);transition:transform .15s}
+#chatfab:active{transform:scale(.93)}
+#chatfab em{position:absolute;top:-4px;inset-inline-end:-4px;min-width:20px;height:20px;line-height:20px;padding:0 5px;border-radius:12px;background:#E11827;color:#fff;font:800 12px/20px 'Archivo',sans-serif;font-style:normal;text-align:center;border:2px solid var(--bg);direction:ltr}
+@media (min-width:900px){#chatfab{inset-inline-end:auto!important;left:auto!important;right:max(18px,calc(50% - 470px))!important}}
