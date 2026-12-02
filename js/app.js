@@ -446,9 +446,9 @@
     Store.insert('chat_messages', { thread_user: uid, sender: me.id, body: b.slice(0, 2000) }).then(function () { return notify(go, 'chat', 'chat', ''); }).then(function () { return load(); }).then(function () { chatPaint(true); })
       .catch(function () { inp.value = b; toast(navigator.onLine === false ? L('No internet. Nothing was sent.', 'مفيش إنترنت. الرسالة ما اتبعتتش.') : T('fail')); });
   }
-  function chatOpen(uid) { chatView = uid; openSheet('<h2>' + esc(nameOf(uid)) + '</h2>' + threadHtml(uid)); setTimeout(function () { chatPaint(true); }, 0); }
+  function chatOpen(uid) { chatView = uid; openSheet('<div class="acts" style="margin:0 0 8px"><button class="btn ghost" data-act="chlist">‹ ' + T('back') + '</button></div><h2>' + esc(nameOf(uid)) + '</h2>' + threadHtml(uid)); setTimeout(function () { chatPaint(true); }, 0); }
   V.chat = function () {
-    var h = '<h1>' + L('Chat', 'المحادثة') + '</h1>';
+    var h = '<div class="acts" style="margin:0 0 10px"><button class="btn ghost" data-act="chback">‹ ' + T('back') + '</button></div><h1>' + L('Chat', 'المحادثة') + '</h1>';
     if (!isAdm()) { setTimeout(function () { chatPaint(true); }, 0); return h + '<p class="sub">' + L('A private chat between you and the admins.', 'شات خاص بينك وبين الأدمنز.') + '</p>' + threadHtml(me.id); }
     var us = profiles.filter(function (p) { return p.role !== 'admin'; });
     if (!us.length) return h + EMPTY();
@@ -1044,6 +1044,8 @@
     else if (d.act === 'gsearch') searchSheet();
     else if (d.act === 'accreq') accSheet();
     else if (d.act === 'chsend') chatSend();
+    else if (d.act === 'chback') goto(ORDER.indexOf('home'));
+    else if (d.act === 'chlist') closeSheet();
     else if (d.act === 'csv') exportCSV();
     else if (d.act === 'report') reportSheet();
     else if (d.act === 'log') logSheet();
