@@ -407,3 +407,23 @@ html[data-theme=light] .authwings,html[data-theme=light] .bootin img.wings{conte
 .umb{display:block;height:6px;border-radius:3px;background:rgba(128,128,128,.2);overflow:hidden}.umb u{display:block;height:100%;border-radius:3px;background:rgba(128,128,128,.75)}
 .umt.warn .umb u{background:var(--red)}.umt.warn small{display:block;margin-top:6px;color:var(--red);font-weight:700}
 .umnote{margin:4px 0 0!important;font-size:12px!important}
+
+/* chat */
+.chmsgs{max-height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:4px 0 10px;scrollbar-width:none}
+.cb{max-width:84%;padding:10px 14px;border-radius:18px;background:var(--soft);color:var(--fg)}
+.cb small{display:block;font-size:11px;color:var(--mut);margin-bottom:3px}
+.cb p{margin:0;font-size:15px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.cb.me{align-self:flex-end;background:var(--red);color:#fff}.cb.me small{color:rgba(255,255,255,.75)}
+.cb.th{align-self:flex-start}
+.chempty{padding:24px 4px;color:var(--mut);font-size:14px;text-align:center}
+.chrow{margin-top:6px}
+.cdot{display:inline-block;min-width:20px;height:20px;line-height:20px;padding:0 6px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;font-weight:800;text-align:center;vertical-align:middle}
+/* first-open gate */
+#gate{position:fixed;inset:0;z-index:9999;background:var(--bg,#08080A);color:var(--fg,#F4F1F2);display:flex;align-items:center;justify-content:center;padding:24px;overflow:auto}
+#gate .gbox{width:100%;max-width:440px}
+#gate h1{font-size:34px;font-weight:900;margin:0 0 8px;letter-spacing:-.01em}
+#gate .grow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:16px 18px;margin-top:12px;border-radius:20px;background:var(--soft,#131316)}
+#gate .gt{display:flex;flex-direction:column;gap:3px}#gate .gt b{font-size:17px;font-weight:800}#gate .gt span{font-size:13px;color:var(--mut)}
+#gate .gok{color:var(--red);font-size:22px;font-weight:900}
+#gate .gerr{margin:8px 4px 0;font-size:13px;line-height:1.5;color:var(--red);font-weight:600}
+#gate .gdnd{margin:18px 4px 14px;font-size:12px;color:var(--mut);line-height:1.5}

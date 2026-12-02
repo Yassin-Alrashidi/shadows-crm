@@ -4,11 +4,12 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'expenses', 'salary', 'assets', 'resign', 'me'];
+  var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'chat', 'expenses', 'salary', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
   var DIALORD = ['salary', 'expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients', 'materials'];
+  function dset(i) { if (dial && i >= 0) dial.set(i); }
   function DI(oi) { return DIALORD.indexOf(ORDER[oi]); }
-  var me = null, profiles = [], D = { tasks: [], task_comments: [], attendance: [], notifications: [], decisions: [], task_ack: [], stars: [], broadcasts: [], leaves: [], resignations: [], clients: [], retainers: [], expenses: [], assets: [], client_members: [] };
+  var me = null, profiles = [], D = { chat_messages: [], tasks: [], task_comments: [], attendance: [], notifications: [], decisions: [], task_ack: [], stars: [], broadcasts: [], leaves: [], resignations: [], clients: [], retainers: [], expenses: [], assets: [], client_members: [] };
   var cur = 0, dial = null, scope = 'mine', filters = { act: 'all', tasks: 'all', leaves: 'all', clients: 'all', q: '', view: 'board' };
   var isMgr = function () { return me && (me.role === 'admin' || me.role === 'manager'); };
   var nameOf = function (id) { var p = profiles.filter(function (x) { return x.id === id; })[0]; return p ? p.name || p.email : '?'; };
@@ -74,7 +75,7 @@
   /* ---------- sheet ---------- */
   var sheetOpen = false;
   function openSheet(html) { $('#sheetin').innerHTML = html; $('#sheet').classList.add('on'); $('#sheetbg').classList.add('on'); sheetOpen = true; $('#sheet').scrollTop = 0; }
-  function closeSheet() { matView = null; $('#sheet').classList.remove('on'); $('#sheetbg').classList.remove('on'); sheetOpen = false; }
+  function closeSheet() { matView = null; chatView = null; $('#sheet').classList.remove('on'); $('#sheetbg').classList.remove('on'); sheetOpen = false; }
   $('#sheetbg').addEventListener('click', closeSheet);
   (function () { var sh = $('#sheet'), y0 = 0, dy = 0, on = false;
     sh.addEventListener('touchstart', function (e) { if (sh.scrollTop <= 0) { y0 = e.touches[0].clientY; on = true; dy = 0; } }, { passive: true });
@@ -128,7 +129,12 @@
   }
   var unread = function () { return D.notifications.filter(function (n) { return n.user_id === me.id && !n.read; }); };
   var overdueInv = function () { return isMgr() ? D.invoices.filter(function (v) { return v.status !== 'paid' && v.due_date && v.due_date < ymd(new Date()); }) : []; };
-  function bell() { var n = unread().length + overdueInv().length, b = $('#belln'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#burgerdot').hidden = !n; }
+  var NSEEN = null;
+  function osPing() {
+    var un = unread(); if (!NSEEN) { NSEEN = {}; un.forEach(function (n) { NSEEN[n.id] = 1; }); return; }
+    un.forEach(function (n) { if (NSEEN[n.id]) return; NSEEN[n.id] = 1; try { if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { r.showNotification('Shadows', { body: nameOf(n.actor) + ' ' + T('n.' + n.kind), tag: 'n-' + n.id }); }); } catch (e) {} });
+  }
+  function bell() { osPing(); var n = unread().length + overdueInv().length, b = $('#belln'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#burgerdot').hidden = !n; }
   function notifText(n) { var sub = n.subject; if (n.kind === 'leave_req') sub = T('lt.' + n.subject); else if (n.kind === 'leave_decided' || n.kind === 'resign_decided' || n.kind === 'expense_decided') sub = T('d.' + n.subject); return esc(nameOf(n.actor)) + ' ' + T('n.' + n.kind) + (sub ? ': ' + esc(sub) : ''); }
   function notifCenter() {
     var rows = D.notifications.filter(function (n) { return n.user_id === me.id; }).slice(0, 40);
@@ -231,8 +237,8 @@
   /* ---------- data ---------- */
   async function load() {
     profiles = await Store.profiles();
-    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials'];
-    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials') return []; throw e; }); }));
+    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages'];
+    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials' || n === 'chat_messages') return []; throw e; }); }));
     names.forEach(function (n, i) { D[n] = res[i]; });
     autoStop();
   }
@@ -254,7 +260,7 @@
   var EMPTY = function () { return '<div class="empty e-' + (ORDER[cur] || 'home') + '"><svg class="emptyeye" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/></svg><div>' + EMPTYTXT() + '</div></div>'; };
   function openLbl(n) { return I18N.lang === 'ar' ? (n ? 'Tasks مفتوحة: ' + n : 'مفيش Tasks مفتوحة') : (n === 0 ? 'No open tasks' : n + (n === 1 ? ' open task' : ' open tasks')); }
   function EMPTYTXT() { var m = { home: ['All quiet. Nothing needs you.', 'هادي. مفيش حاجة محتاجاك.'], tasks: ['No tasks here. Tap + to add one.', 'مفيش مهام هنا. دوس + وضيف واحدة.'], attend: ['No check-ins yet.', 'مفيش حضور متسجل لسه.'], leaves: ['No leave requests.', 'مفيش طلبات إجازة.'], clients: ['No clients yet. Tap + to add one.', 'مفيش عملاء لسه. دوس + وضيف واحد.'], expenses: ['No expenses yet.', 'مفيش مصروفات لسه.'], assets: ['No files yet. Tap New asset to add a link.', 'مفيش ملفات لسه. دوس ملف جديد وضيف لينك.'], resign: ['No resignations.', 'مفيش استقالات.'], materials: ['No clients yet. Admins add clients and their files here.', 'مفيش عملاء لسه. الأدمن بيضيف العملاء وملفاتهم هنا.'], me: ['Nothing here.', 'مفيش حاجة هنا.'] }[ORDER[cur] || 'home']; return m ? L(m[0], m[1]) : T('none'); }
-  var ENNAME = { expenses: 'EXPENSES', salary: 'SALARY', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', materials: 'MATERIALS', resign: 'RESIGNATIONS', me: 'PROFILE' };
+  var ENNAME = { expenses: 'EXPENSES', salary: 'SALARY', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', materials: 'MATERIALS', chat: 'CHAT', resign: 'RESIGNATIONS', me: 'PROFILE' };
   var V = {};
   V.home = function () {
     var myOpen = D.tasks.filter(function (t) { return (t.assigned_to === me.id || (t.team && t.created_by !== me.id && !acked(t, me.id))) && t.status !== 'done'; }).length;
@@ -264,7 +270,7 @@
     var need = isMgr() ? pend + D.expenses.filter(function (r) { return r.status === 'pending'; }).length + D.resignations.filter(function (r) { return r.status === 'pending'; }).length : 0;
     var used = D.leaves.filter(function (l) { return l.user_id === me.id && l.type === 'annual' && l.status !== 'rejected' && l.status !== 'cancelled'; }).reduce(function (a, l) { return a + (l.days || 0); }, 0);
     var tot = CFG.annualLeaveDays || 21, left = Math.max(0, tot - used);
-    var h = '<h1>' + T('hi') + ' ' + esc((me.name || '').split(' ')[0]) + '</h1><button class="item" data-act="gsearch" style="margin:4px 0 14px;color:var(--mut)">' + L('Search tasks, clients, people', 'ابحث في المهام والعملاء والفريق') + '</button>' + banners() + '<div class="grid">' +
+    var h = '<h1>' + T('hi') + ' ' + esc((me.name || '').split(' ')[0]) + '</h1><button class="item" data-act="gsearch" style="margin:4px 0 14px;color:var(--mut)">' + L('Search tasks, clients, people', 'ابحث في المهام والعملاء والفريق') + '</button>' + '<button class="item" data-go="chat" style="margin:0 0 14px"><div class="t">' + L(isAdm() ? 'Chat with the team' : 'Chat with the admins', isAdm() ? 'شات الفريق' : 'شات الأدمنز') + (chatBadge() ? ' <span class="cdot">' + chatBadge() + '</span>' : '') + '</div></button>' + banners() + '<div class="grid">' +
       '<div class="kpi red"><b>' + (isMgr() ? need : myOpen) + '</b><span>' + (isMgr() ? T('k.pending') : T('k.tasks')) + '</span></div>' +
       '<div class="kpi"><b>' + (isMgr() ? allOpen : pend) + '</b><span>' + (isMgr() ? T('k.tasks') : T('k.leaves')) + '</span></div>' +
       '<div class="kpi"><b>' + act + '</b><span>' + T('k.clients') + '</span></div>' +
@@ -393,6 +399,46 @@
     if (!force && USAGE && Date.now() - USAGE.t < 30000) return;
     Store.usage().then(function (u) { USAGE = u; USAGE.t = Date.now(); var el = $('#umeter'); if (el) el.outerHTML = meterHtml(); }).catch(function () {});
   }
+  /* ---------- chat: one private thread per employee, shared with the admins ---------- */
+  var chatView = null;
+  function chatBadge() { return isAdm() ? profiles.filter(function (p) { return p.role !== 'admin'; }).reduce(function (a, p) { return a + chatUnread(p.id); }, 0) : chatUnread(me.id); }
+  function seenMap() { try { return JSON.parse(localStorage.getItem('crm.chatseen.' + me.id) || '{}'); } catch (e) { return {}; } }
+  function threadMsgs(uid) { return (D.chat_messages || []).filter(function (m) { return m.thread_user === uid; }).sort(function (a, b) { return a.created_at.localeCompare(b.created_at); }); }
+  function chatUnread(uid) { var seen = seenMap()[uid] || ''; return threadMsgs(uid).filter(function (x) { return x.sender !== me.id && x.created_at > seen; }).length; }
+  function chatOwner() { return isAdm() ? chatView : me.id; }
+  function bubbles(uid) {
+    var ms = threadMsgs(uid);
+    if (!ms.length) return '<div class="chempty">' + (isAdm() ? L('No messages yet. Write first if you like.', 'مفيش رسائل لسه. ابدأ إنت لو حابب.') : L('Write to the admins here. Only you and the admins can see this chat.', 'اكتب للأدمنز هنا. إنت والأدمنز بس اللي بيشوفوا الشات ده.')) + '</div>';
+    return ms.map(function (m) { var mine = m.sender === me.id; return '<div class="cb ' + (mine ? 'me' : 'th') + '"><small>' + (mine ? '' : esc(nameOf(m.sender)) + ' · ') + I18N.ago(m.created_at) + '</small><p>' + esc(m.body) + '</p></div>'; }).join('');
+  }
+  function threadHtml(uid) { return '<div id="chmsgs" class="chmsgs">' + bubbles(uid) + '</div><div class="row chrow"><input id="chin" maxlength="2000" autocomplete="off" placeholder="' + L('Write a message', 'اكتب رسالة') + '"><button class="btn" data-act="chsend">' + T('send') + '</button></div>'; }
+  function chatPaint(first) {
+    var el = $('#chmsgs'), uid = chatOwner(); if (!el || !uid) return;
+    var near = first || el.scrollHeight - el.scrollTop - el.clientHeight < 90, was = el.scrollTop;
+    el.innerHTML = bubbles(uid); el.scrollTop = near ? el.scrollHeight : was;
+    var ms = threadMsgs(uid), last = ms.length ? ms[ms.length - 1].created_at : '';
+    if (last) { var sm = seenMap(); if (sm[uid] !== last) { sm[uid] = last; try { localStorage.setItem('crm.chatseen.' + me.id, JSON.stringify(sm)); } catch (e) {} } }
+    D.notifications.forEach(function (n) { if (n.kind === 'chat' && !n.read && n.user_id === me.id && (!isAdm() || n.actor === uid)) { n.read = true; Store.update('notifications', n.id, { read: true }).catch(function () {}); } });
+    bell();
+  }
+  function chatSend() {
+    var inp = $('#chin'), uid = chatOwner(); if (!inp || !uid) return; var b = inp.value.trim(); if (!b) return; inp.value = '';
+    var go = isAdm() ? [uid] : admins();
+    Store.insert('chat_messages', { thread_user: uid, sender: me.id, body: b.slice(0, 2000) }).then(function () { return notify(go, 'chat', 'chat', ''); }).then(function () { return load(); }).then(function () { chatPaint(true); })
+      .catch(function () { inp.value = b; toast(navigator.onLine === false ? L('No internet. Nothing was sent.', 'مفيش إنترنت. الرسالة ما اتبعتتش.') : T('fail')); });
+  }
+  function chatOpen(uid) { chatView = uid; openSheet('<h2>' + esc(nameOf(uid)) + '</h2>' + threadHtml(uid)); setTimeout(function () { chatPaint(true); }, 0); }
+  V.chat = function () {
+    var h = '<h1>' + L('Chat', 'المحادثة') + '</h1>';
+    if (!isAdm()) { setTimeout(function () { chatPaint(true); }, 0); return h + '<p class="sub">' + L('A private chat between you and the admins.', 'شات خاص بينك وبين الأدمنز.') + '</p>' + threadHtml(me.id); }
+    var us = profiles.filter(function (p) { return p.role !== 'admin'; });
+    if (!us.length) return h + EMPTY();
+    us.sort(function (a, b) { var x = threadMsgs(a.id), y = threadMsgs(b.id), lx = x.length ? x[x.length - 1].created_at : '', ly = y.length ? y[y.length - 1].created_at : ''; return ly.localeCompare(lx) || (a.name || '').localeCompare(b.name || ''); });
+    return h + '<p class="sub">' + L('One private chat per employee. Only you and the other admins see them.', 'شات خاص لكل موظف. إنت والأدمنز التانيين بس اللي بيشوفوه.') + '</p>' + us.map(function (p) {
+      var ms = threadMsgs(p.id), l = ms[ms.length - 1], u = chatUnread(p.id);
+      return '<button class="item" data-chat="' + p.id + '"><div class="t">' + esc(p.name || p.email) + (u ? ' <span class="cdot">' + u + '</span>' : '') + '</div><div class="m"><span>' + (l ? esc(l.body.slice(0, 70)) : L('No messages yet', 'مفيش رسائل لسه')) + '</span>' + (l ? '<span>' + I18N.ago(l.created_at) + '</span>' : '') + '</div></button>';
+    }).join('');
+  };
   V.materials = function () {
     var cs = D.clients.slice().sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
     var h = '<h1>' + L('Client materials', 'ملفات العملاء') + '</h1>' + meterHtml();
@@ -540,7 +586,7 @@
     var keep = old && old.dataset.id === id ? old.scrollTop : 0; p.dataset.id = id; p.dataset.n = ('0') + (I18N.lang === 'ar' ? AD[cur + 1] : (cur + 1));
     [].slice.call(stage.querySelectorAll('.panel')).forEach(function (x) { if (x !== old) x.remove(); });
     stage.appendChild(p); p.scrollTop = keep;
-    $('#addb').hidden = !QUICK[id] || ((id === 'clients' || id === 'materials') && !isAdm()); bell();
+    $('#addb').hidden = !QUICK[id] || ((id === 'clients' || id === 'materials' || id === 'tasks') && !isAdm()); bell();
     if (old) {
       if (dir && dir !== 'open' && old.animate) {
         /* page turn: short and snappy, small travel. New page comes from its own side (right = forward, left = back), old one steps back. Transforms and opacity only. */
@@ -568,11 +614,11 @@
   /* decode the pin and owl art once, up front, so the first page turn never waits on an image */
   ['assets/pin.webp', 'assets/owl-head.webp', 'assets/grain.png'].forEach(function (u) { var im = new Image(); im.decoding = 'async'; im.src = u; if (im.decode) im.decode().catch(function () {}); });
   function openPanel(anim) { inPanel = true; document.body.classList.add('inpanel'); render(anim || 'open'); }
-  function showHub() { cur = 0; inPanel = true; document.body.classList.add('inpanel'); render('open'); if (dial) dial.set(DI(0)); }
+  function showHub() { cur = 0; inPanel = true; document.body.classList.add('inpanel'); render('open'); dset(DI(0)); }
   
   function goto(i, dir) {
-    if (!inPanel) { cur = i; openPanel('open'); if (dial) dial.set(DI(i)); return; }
-    if (i === cur) return; var d = dir || (DI(i) > DI(cur) ? 1 : -1); cur = i; render(d); if (dial) dial.set(DI(i));
+    if (!inPanel) { cur = i; openPanel('open'); dset(DI(i)); return; }
+    if (i === cur) return; var d = dir || (DI(i) > DI(cur) ? 1 : -1); cur = i; render(d); dset(DI(i));
   }
 
   /* ---------- intro: poster owl, tap to move in until the eye becomes the lens ---------- */
@@ -596,7 +642,7 @@
     $('#introbrand').style.opacity = s === 0 ? 1 : 0;
   }
   function startIntro() {
-    document.body.classList.remove('intro'); cur = 0; inPanel = true; document.body.classList.add('inpanel'); render('open'); if (dial) dial.set(DI(0));
+    document.body.classList.remove('intro'); cur = 0; inPanel = true; document.body.classList.add('inpanel'); render('open'); dset(DI(0));
   }
   $('#intro').onclick = function () {
     if (intro.step >= intro.N) return; intro.step++; owlXf(intro.step, true); introHint();
@@ -650,6 +696,7 @@
   /* ---------- forms ---------- */
   function f(sel) { return ($(sel, $('#sheetin')) || {}).value || ''; }
   function newTask(cid0) {
+    if (!isAdm()) return;
     var mgr = isMgr(), pv = null;
     var clSel = '<label class="fld"><span>' + T('f.client') + '</span><select id="fcl"><option value="">' + T('none.client') + '</option>' + D.clients.filter(function (c) { return c.status !== 'closed'; }).map(function (c) { return '<option value="' + c.id + '"' + (c.id === cid0 ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>';
     var who = mgr ? '<label class="fld"><span>' + T('f.assignee') + '</span><select id="fw"><option value="*">' + T('whole') + '</option>' + profiles.map(function (p) { return '<option value="' + p.id + '"' + (p.id === me.id ? ' selected' : '') + '>' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>' : '';
@@ -670,9 +717,10 @@
     var ck = t.checklist || [], d = ck.filter(function (x) { return x.d; }).length;
     return '<h2>' + L('Checklist', 'الخطوات') + (ck.length ? ' · ' + d + '/' + ck.length : '') + '</h2>' + (ck.length ? '<div class="bar"><i style="width:' + Math.round(d / ck.length * 100) + '%"></i></div>' : '') +
       '<div id="cklist">' + ck.map(function (x, i) { return '<button type="button" class="ckrow' + (x.d ? ' on' : '') + '" data-ck="' + i + '"' + (can ? '' : ' disabled') + '><i></i><span>' + esc(x.t) + '</span></button>'; }).join('') + '</div>' +
-      (can ? '<div class="row" style="margin-top:8px"><input id="fck" placeholder="' + L('Add a step', 'ضيف خطوة') + '"><button class="btn" id="ckadd">+</button></div>' : '') + (ck.length ? '' : '<div class="calnone">' + L('No steps yet.', 'مفيش خطوات لسه.') + '</div>');
+      (can && isAdm() ? '<div class="row" style="margin-top:8px"><input id="fck" placeholder="' + L('Add a step', 'ضيف خطوة') + '"><button class="btn" id="ckadd">+</button></div>' : '') + (ck.length ? '' : '<div class="calnone">' + L('No steps yet.', 'مفيش خطوات لسه.') + '</div>');
   }
-  function linksBlock(t, can) {
+  function linksBlock(t, can, any) {
+    if (!any && !isAdm()) can = false;
     var lk = t.links || [];
     return '<h2>' + L('Links', 'الروابط') + '</h2>' + (lk.length ? lk.map(function (x, i) { return '<div class="lkrow"><a href="' + esc(x.u) + '" target="_blank" rel="noopener"><b>' + esc(x.n || x.u) + '</b><small dir="ltr">' + esc(x.u.replace(/^https?:\/\//, '').slice(0, 42)) + '</small></a>' + (can ? '<button type="button" class="lkdel" data-lkdel="' + i + '" aria-label="' + T('delete') + '">×</button>' : '') + '</div>'; }).join('') : '<div class="calnone">' + L('No links yet.', 'مفيش روابط لسه.') + '</div>') +
       (can ? '<div class="two" style="margin-top:8px"><input id="fln" placeholder="' + L('Name', 'الاسم') + '"><input id="flu" dir="ltr" placeholder="https://"></div><button class="btn" id="lkadd" style="margin-top:8px">' + L('Add link', 'ضيف رابط') + '</button>' : '');
@@ -796,7 +844,7 @@
       (canSt ? '<label class="fld"><span>' + T('f.status') + '</span><select id="fs">' + options(['todo', 'in_progress', 'done'], 'st.', t.status) + '</select></label>' : '') +
       (canSt ? timeBlock(t) : '') +
       '<h2>' + T('comments') + '</h2>' + (cm.length ? cm.map(function (c) { return '<div class="cm"><small>' + esc(nameOf(c.user_id)) + ' · ' + I18N.ago(c.created_at) + '</small><div>' + esc(c.body) + '</div></div>'; }).join('') : '<div class="empty" style="padding:8px">' + T('none') + '</div>') +
-      '<div class="row" style="margin-top:10px"><input id="fcm" placeholder="' + T('comment.ph') + '"><button class="btn" id="cmok">' + T('send') + '</button></div>' + (isMgr() ? '<button class="btn ghost danger" id="tdel">' + T('delete') + '</button>' : ''));
+      '<div class="row" style="margin-top:10px"><input id="fcm" placeholder="' + T('comment.ph') + '"><button class="btn" id="cmok">' + T('send') + '</button></div>' + (isAdm() ? '<button class="btn ghost danger" id="tdel">' + T('delete') + '</button>' : ''));
     var tb = document.querySelector('#sheetin [data-tmr]'); if (tb) tb.onclick = function () { toggleTimer(t).then(function () { taskDetail(id); }); };
     var others = function () { return [t.created_by, t.assigned_to].concat(t.team ? allIds() : []); };
     bindTaskExtras(t, id, canSt, function (keep) { var y = $('#sheet').scrollTop; taskDetail(id); if (keep) $('#sheet').scrollTop = y; });
@@ -869,7 +917,7 @@
     var ph = (c.phone || '').replace(/[^\d+]/g, ''), wa = ph.replace(/^\+/, '');
     openSheet('<h2>' + esc(c.name) + '</h2><div style="margin-bottom:8px">' + pill(c.status, T('cs.' + c.status)) + '</div>' + (c.contact ? '<p>' + esc(c.contact) + '</p>' : '') + (c.email ? '<p dir="ltr" style="text-align:start">' + esc(c.email) + '</p>' : '') + (c.notes ? '<p style="color:var(--ash)">' + esc(c.notes) + '</p>' : '') +
       '<div class="acts">' + (ph ? '<a class="btn" href="tel:' + esc(ph) + '">' + T('f.phone') + '</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + esc(wa) + '">WhatsApp</a>' : '') + '<button class="btn" id="ed">' + T('edit') + '</button></div>' +
-      teamBlock(c) + scopeBlock(c) + contentBlock(c) + meetBlock(c) + clientTimeBlock(c) + payBlock(c) + linksBlock(c, isMgr() || c.created_by === me.id) + notesBlock(c) + '<button class="btn big" id="cwrep" style="margin-top:16px">' + L('Weekly report', 'تقرير الأسبوع') + '</button>' +
+      teamBlock(c) + scopeBlock(c) + contentBlock(c) + meetBlock(c) + clientTimeBlock(c) + payBlock(c) + linksBlock(c, isMgr() || c.created_by === me.id, true) + notesBlock(c) + '<button class="btn big" id="cwrep" style="margin-top:16px">' + L('Weekly report', 'تقرير الأسبوع') + '</button>' +
       '<h2>' + T('cl.members') + '</h2>' + (function () { var ms = membersOf(id); return (ms.length ? '<div class="avl">' + ms.map(function (p) { return '<button class="pk on" data-prof="' + p.id + '">' + avatar(p) + '<span>' + esc(p.name || p.email) + '<small>' + teamLabel(p.team) + '</small></span></button>'; }).join('') + '</div>' : '<div class="calnone">' + T('cl.nomem') + '</div>') + (isMgr() ? '<button class="btn" data-cmopen="' + id + '" style="margin-top:10px">' + T('cl.manage') + '</button>' : ''); })() +
       '<h2>' + T('cl.tasks') + '</h2>' + (function () { var ts = D.tasks.filter(function (t) { return t.client_id === id; }); return (ts.length ? ts.map(function (t) { return '<button class="item" data-task="' + t.id + '"><div class="t">' + esc(t.title) + '</div><div class="m">' + pill(t.status, T('st.' + t.status)) + '<span>' + esc(t.team ? T('whole') : nameOf(t.assigned_to)) + '</span>' + (t.due_date ? '<span>' + I18N.date(t.due_date) + '</span>' : '') + '</div></button>'; }).join('') : '<div class="calnone">' + T('cl.notask') + '</div>') + '<button class="btn" data-newtask="' + id + '" style="margin-top:10px">' + T('cl.addtask') + '</button>'; })());
     $('#ed').onclick = function () { clientForm(c); };
@@ -940,10 +988,11 @@
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
     else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; render(0); }
+    else if (d.chat) chatOpen(d.chat);
     else if (d.go) goto(ORDER.indexOf(d.go));
     else if (d.task) taskDetail(d.task);
     else if (d.leave) leaveDetail(d.leave);
@@ -967,6 +1016,7 @@
     else if (d.act === 'bcast') bcastSheet();
     else if (d.act === 'star') starSheet();
     else if (d.act === 'gsearch') searchSheet();
+    else if (d.act === 'chsend') chatSend();
     else if (d.act === 'csv') exportCSV();
     else if (d.act === 'report') reportSheet();
     else if (d.act === 'log') logSheet();
@@ -982,7 +1032,7 @@
 
   function toggleAttend() { var open = D.attendance.filter(function (r) { return r.user_id === me.id && !r.check_out; })[0]; act(function () { return open ? Store.update('attendance', open.id, { check_out: new Date().toISOString() }) : Store.insert('attendance', {}); }, open ? 'att.bye' : 'att.hi'); }
   function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'materials') matForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
-  function toggleLang() { I18N.set(I18N.lang === 'ar' ? 'en' : 'ar'); chrome(); if (me) { render(0); buildMenu(); if (dial) dial.set(DI(cur)); } }
+  function toggleLang() { I18N.set(I18N.lang === 'ar' ? 'en' : 'ar'); chrome(); if (me) { render(0); buildMenu(); dset(DI(cur)); } }
   function chrome() { applyText(); if (window.__theme) window.__theme(document.documentElement.getAttribute('data-theme') || 'light'); $('#applang').textContent = T('lang'); $('#authlang').textContent = T('lang'); $('#authgo').textContent = T('auth.go.in'); var d = $('#demobar'); $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout'); if (Store.mode === 'demo' && me) { d.hidden = false; d.innerHTML = '<span>' + T('demo.bar') + '</span><button id="dreset">' + T('demo.reset') + '</button>'; $('#dreset').onclick = function () { Store.resetDemo(); location.reload(); }; } else d.hidden = true; }
   function theme(t) { document.documentElement.setAttribute('data-theme', t); try { localStorage.setItem('crm.theme', t); } catch (e) {} [].forEach.call(document.querySelectorAll('meta[name=theme-color]'), function (m) { m.removeAttribute('media'); m.setAttribute('content', t === 'dark' ? '#0E0E10' : '#FFFFFF'); }); var b = $('#apptheme'); if (b) b.textContent = t === 'dark' ? (I18N.lang === 'ar' ? 'الوضع الفاتح' : 'Light mode') : (I18N.lang === 'ar' ? 'الوضع الليلي' : 'Dark mode'); }
   $('#apptheme').onclick = function () { theme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); };
@@ -1004,18 +1054,59 @@
   $('#demobtn').onclick = async function () { me = await Store.demoSeed(); enter(); };
   async function logout() { document.body.classList.remove('intro'); Store.realtime.stop(); await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; chrome(); }
 
+  /* ---------- first-open gate: notifications + microphone must be allowed before entering ---------- */
+  var gateDenied = {};
+  function gNotif() { if (/; wv\)/.test(navigator.userAgent) || !('Notification' in window)) return 'unsupported'; return Notification.permission === 'default' ? 'default' : Notification.permission; }
+  function gMic() {
+    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return Promise.resolve('unsupported');
+    var fb = function () { return gateDenied.m ? 'denied' : (function () { try { return localStorage.getItem('crm.mic') === '1' ? 'granted' : 'default'; } catch (e) { return 'default'; } })(); };
+    if (navigator.permissions && navigator.permissions.query) return navigator.permissions.query({ name: 'microphone' }).then(function (p) { return p.state === 'prompt' ? 'default' : p.state; }).catch(fb);
+    return Promise.resolve(fb());
+  }
+  var gOk = function (s) { return s === 'granted' || s === 'unsupported'; };
+  function gateRun() {
+    return new Promise(function (resolve) {
+      var box = document.createElement('div'); box.id = 'gate'; document.body.appendChild(box);
+      function how(kind) { return I18N.lang === 'ar' ? 'متقفّل من المتصفح. دوس على القفل جنب العنوان، افتح الأذونات، خلّي ' + (kind === 'n' ? 'الإشعارات' : 'المايك') + ' "سماح"، وبعدين دوس "اتأكد تاني". لو بتستخدم التطبيق: إعدادات الموبايل > التطبيقات > Shadows > الأذونات.' : 'Blocked in your browser. Tap the lock icon next to the address bar, open Permissions, set ' + (kind === 'n' ? 'Notifications' : 'Microphone') + ' to Allow, then tap Check again. In the app: phone Settings > Apps > Shadows > Permissions.'; }
+      function row(kind, st) {
+        var t = kind === 'n' ? L('Notifications', 'الإشعارات') : L('Microphone', 'المايك'), why = kind === 'n' ? L('So you hear about tasks, decisions and team messages.', 'عشان توصلك المهام والقرارات ورسايل الفريق.') : L('Only when you press record, for voice notes.', 'بس لما تدوس تسجيل، للملاحظات الصوتية.');
+        var right = gOk(st) ? '<span class="gok">✓</span>' : st === 'denied' ? '' : '<button class="btn" data-gbtn="' + kind + '">' + L('Allow', 'سماح') + '</button>';
+        var note = st === 'denied' ? '<p class="gerr">' + how(kind) + '</p>' : st === 'unsupported' ? '<p class="gerr">' + (kind === 'n' ? L('This browser cannot show notifications here. Install the app to the home screen to get them.', 'المتصفح ده مش بيعرض إشعارات هنا. ثبّت التطبيق على الشاشة الرئيسية عشان توصلك.') : L('This browser cannot record here.', 'المتصفح ده مش بيسجّل هنا.')) + '</p>' : '';
+        return '<div class="grow' + (gOk(st) ? ' done' : '') + '"><div class="gt"><b>' + t + '</b><span>' + why + '</span></div>' + right + '</div>' + note;
+      }
+      async function paint() {
+        var n = gNotif(), m = await gMic();
+        if (gOk(n) && gOk(m)) { box.remove(); document.removeEventListener('visibilitychange', paint); window.removeEventListener('focus', paint); resolve(true); return; }
+        var blocked = n === 'denied' || m === 'denied';
+        box.innerHTML = '<div class="gbox"><h1>' + L('Two quick things', 'حاجتين سريعين') + '</h1><p class="sub">' + L('Allow both to continue. It takes ten seconds.', 'اسمح بالاتنين عشان تكمّل. بياخد عشر ثواني.') + '</p>' + row('n', n) + row('m', m) +
+          '<p class="gdnd">' + L('Tip: on Android you can also let Shadows through Do Not Disturb in Settings > Notifications > Do Not Disturb > Apps.', 'نصيحة: على أندرويد تقدر كمان تسمح لـ Shadows تعدّي وضع عدم الإزعاج من الإعدادات > الإشعارات > عدم الإزعاج > التطبيقات.') + '</p>' +
+          (blocked ? '<button class="btn" data-gbtn="re">' + L('Check again', 'اتأكد تاني') + '</button>' : '') + '</div>';
+      }
+      box.addEventListener('click', async function (e) {
+        var b = e.target.closest('[data-gbtn]'); if (!b) return; var k = b.dataset.gbtn;
+        if (k === 'n') { try { var r = Notification.requestPermission(); if (r && r.then) await r; } catch (x) {} }
+        else if (k === 'm') { try { var st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(function (t) { t.stop(); }); gateDenied.m = false; try { localStorage.setItem('crm.mic', '1'); } catch (x) {} } catch (x) { if (x && (x.name === 'NotAllowedError' || x.name === 'SecurityError')) gateDenied.m = true; else if (x && x.name === 'NotFoundError') { gateDenied.m = false; } } }
+        paint();
+      });
+      document.addEventListener('visibilitychange', paint); window.addEventListener('focus', paint);
+      paint();
+    });
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target && e.target.id === 'chin') { e.preventDefault(); chatSend(); } });
   async function enter() {
+    if (Store.mode === 'live') await gateRun();
     try { localStorage.setItem('crm.entered', '1'); } catch (e) {}
     $('#auth').hidden = true; $('#app').hidden = false; cur = 0; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = '';
     me = Store.me() || me; await load(); me = (profiles.filter(function (p) { return p.id === me.id; })[0]) || me; chrome();
     var items = DIALORD.map(function (id) { return { id: id, label: function () { return T(id); }, sub: function () { return id === 'home' ? '' : id === 'me' ? T('profile') : T('dial.tap'); } }; });
     if (!dial) dial = Dial({ el: $('#dial'), items: items, index: DI(0), onCommit: function (i, d) { var was = cur; cur = ORDER.indexOf(DIALORD[i]); openPanel(was === cur ? 'open' : d); }, onTap: function () { openPanel('open'); }, onDrag: dragFollow, onDragEnd: dragRelease });
-    else dial.set(DI(0));
+    else dset(DI(0));
     eyeState();
     if (Store.mode === 'live') {
       var dirty = false, busy = false, deb = null;
       var pull = function () {
         if (!me || busy) return;
+        if ((sheetOpen && chatView) || (!sheetOpen && inPanel && ORDER[cur] === 'chat' && !isAdm())) { busy = true; load().then(function () { chatPaint(); }).catch(function () {}).then(function () { busy = false; }); return; }
         if (sheetOpen && matView) { busy = true; load().then(function () { if (matView) matSheet(matView); }).catch(function () {}).then(function () { busy = false; }); return; }
         if (sheetOpen) { dirty = true; return; }
         busy = true; dirty = false;
@@ -1033,11 +1124,11 @@
       if (!me || document.visibilityState !== 'visible') return;
       Store.list('notifications').then(function (rows) {
         var now = rows.filter(function (n) { return n.user_id === me.id && !n.read; }), had = unread().length;
-        if (now.length > had) { load().then(function () { bell(); var n = unread()[0]; if (n) toast(nameOf(n.actor) + ' ' + T('n.' + n.kind)); if (!sheetOpen) render(0); }); }
+        if (now.length > had) { load().then(function () { bell(); var n = unread()[0]; if (n) toast(nameOf(n.actor) + ' ' + T('n.' + n.kind)); if (!sheetOpen && !(inPanel && ORDER[cur] === 'chat' && !isAdm())) render(0); else chatPaint(); }); }
         else { D.notifications = rows; bell(); }
       }).catch(function () {});
     }, 20000);
-    $('#dialhint').textContent = T('dial.hint'); dial.set(DI(0)); buildMenu(); startIntro(); setTimeout(function () { $('#dialhint').textContent = ''; }, 6000);
+    $('#dialhint').textContent = T('dial.hint'); dset(DI(0)); buildMenu(); startIntro(); setTimeout(function () { $('#dialhint').textContent = ''; }, 6000);
   }
 
   /* ---------- boot ---------- */
