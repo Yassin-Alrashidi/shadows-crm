@@ -146,7 +146,7 @@
     un.forEach(function (n) { if (NSEEN[n.id]) return; NSEEN[n.id] = 1; try { if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { r.showNotification('Shadows', { body: notifText(n), tag: 'n-' + n.id }); }); } catch (e) {} });
   }
   function bell() { osPing(); var n = unread().length + overdueInv().length, b = $('#belln'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#burgerdot').hidden = !n; chatFab(); }
-  function notifText(n) { if (n.kind === 'account_request') return T('n.account_request') + (n.subject ? ': ' + esc(n.subject) : ''); var sub = n.subject; if (n.kind === 'leave_req') sub = T('lt.' + n.subject); else if (n.kind === 'leave_decided' || n.kind === 'resign_decided' || n.kind === 'expense_decided') sub = T('d.' + n.subject); return esc(nameOf(n.actor)) + ' ' + T('n.' + n.kind) + (sub ? ': ' + esc(sub) : ''); }
+  function notifText(n) { if (n.kind === 'task_due') return T('n.task_due') + (n.subject ? ': ' + esc(n.subject) : ''); if (n.kind === 'account_request') return T('n.account_request') + (n.subject ? ': ' + esc(n.subject) : ''); var sub = n.subject; if (n.kind === 'leave_req') sub = T('lt.' + n.subject); else if (n.kind === 'leave_decided' || n.kind === 'resign_decided' || n.kind === 'expense_decided') sub = T('d.' + n.subject); return esc(nameOf(n.actor)) + ' ' + T('n.' + n.kind) + (sub ? ': ' + esc(sub) : ''); }
   function notifCenter() {
     var rows = D.notifications.filter(function (n) { return n.user_id === me.id; }).slice(0, 40);
     var ovh = overdueInv().map(function (v) { return '<button class="item unread" data-client="' + v.client_id + '"><div class="t">' + L('Invoice overdue', 'فاتورة متأخرة') + ': ' + esc(v.title) + ' · ' + money(v.amount) + '</div><div class="m"><span>' + esc(clientName(v.client_id)) + '</span><span>' + I18N.date(v.due_date) + '</span></div></button>'; }).join('');
@@ -182,7 +182,7 @@
     var used = D.leaves.filter(function (l) { return l.user_id === uid && l.type === 'annual' && (l.status === 'approved' || l.status === 'pending'); }).reduce(function (s, l) { return s + (l.days || 0); }, 0), tot = CFG.annualLeaveDays || 21;
     openSheet('<h2>' + esc(p.name) + '</h2>' + (curStar() && curStar().user_id === uid ? '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small></div></div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(p.email) + ' · ' + T('role.' + p.role) + '</p>' +
       (isMgr() ? '<label class="fld"><span>' + T('team.of') + '</span><select data-team="' + uid + '">' + ['']. concat(TEAMS).map(function (tm) { return '<option value="' + tm + '"' + ((p.team || '') === tm ? ' selected' : '') + '>' + teamLabel(tm) + '</option>'; }).join('') + '</select></label>' : (p.team ? '<p class="sub">' + teamLabel(p.team) + '</p>' : '')) +
-      (me.role === 'admin' && uid !== me.id && p.role !== 'admin' ? '<h2>' + L('Access', 'الصلاحيات') + '</h2><div class="chips">' + ['employee', 'manager'].map(function (r) { return '<button class="' + (p.role === r ? 'on' : '') + '" data-setrole="' + uid + ':' + r + '">' + T('role.' + r) + '</button>'; }).join('') + '</div><p class="m" style="color:var(--mut);margin:8px 0 0">' + L('Employee: own tasks, leaves and expenses. Manager: also approves requests, runs the team and clients. The two admins are fixed and see everything, including salaries and roles.', 'موظف: مهامه وإجازاته ومصروفاته. مدير: كمان بيوافق على الطلبات وبيدير الفريق والعملاء. الأدمن اتنين ثابتين وبيشوفوا كل حاجة، ومعاها المرتبات والصلاحيات.') + '</p>' : '') +
+      (me.role === 'admin' && uid !== me.id && p.role !== 'admin' ? '<h2>' + L('Access', 'الصلاحيات') + '</h2><div class="chips">' + ['employee', 'manager'].map(function (r) { return '<button class="' + (p.role === r ? 'on' : '') + '" data-setrole="' + uid + ':' + r + '">' + T('role.' + r) + '</button>'; }).join('') + '</div><p class="m" style="color:var(--mut);margin:8px 0 0">' + L('Employee: own tasks, leaves and expenses. Manager: also approves requests, runs the team and clients. The two admins are fixed and see everything, including salaries and roles.', 'موظف: مهامه وإجازاته ومصروفاته. مدير: كمان بيوافق على الطلبات وبيدير الفريق والعملاء. الأدمن اتنين ثابتين وبيشوفوا كل حاجة، ومعاها المرتبات والصلاحيات.') + '</p>' + (p.disabled_at ? '<p style="margin:10px 0 0">' + pill('urgent', T('dis.on')) + '</p>' : '') + '<div class="acts" style="margin:10px 0 0"><button class="btn' + (p.disabled_at ? '' : ' danger') + '" data-dis="' + uid + ':' + (p.disabled_at ? '0' : '1') + '">' + T(p.disabled_at ? 'en.btn' : 'dis.btn') + '</button></div>' : '') +
       '<h2>' + T('prof.clients') + '</h2>' + workLine(uid) + (isMgr() ? '<div class="pick">' + D.clients.filter(function (c) { return c.status !== 'closed'; }).map(function (c) { var on = D.client_members.some(function (m) { return m.client_id === c.id && m.user_id === uid; }); return '<button class="pk' + (on ? ' on' : '') + '" data-cmp="' + c.id + ':' + uid + '"><span>' + esc(c.name) + '</span></button>'; }).join('') + '</div>' : D.client_members.filter(function (m) { return m.user_id === uid; }).map(function (m) { return pill('active', clientName(m.client_id)); }).join('')) +
       '<div class="two3" style="margin-top:14px"><div class="kpi"><b>' + done.length + '</b><span>' + T('prof.done') + '</span></div><div class="kpi"><b>' + open.length + '</b><span>' + T('prof.open2') + '</span></div><div class="kpi red"><b>' + late.length + '</b><span>' + T('prof.late') + '</span></div></div>' +
       '<div class="card"><div class="row"><b>' + T('prof.leave') + '</b><span>' + Math.max(0, tot - used) + ' ' + T('balance.of') + ' ' + tot + '</span></div><div class="bar"><i style="width:' + Math.min(100, used / tot * 100) + '%"></i></div></div>' +
@@ -244,12 +244,17 @@
     var rows = D.decisions.slice(0, 60);
     openSheet('<h2>' + T('log') + '</h2>' + (rows.length ? rows.map(function (d) { return '<div class="item dos" style="cursor:default">' + stamp(d.decision) + '<div class="t">' + esc(nameOf(d.decided_by)) + ' ' + T('d.' + d.decision) + ' ' + T('d.' + d.kind) + ' · ' + esc(nameOf(d.subject_user)) + '</div><div class="m"><span>' + I18N.date(d.created_at) + ' ' + hm(d.created_at) + '</span>' + (d.note ? '<span>' + esc(d.note) + '</span>' : '') + '</div></div>'; }).join('') : EMPTY()));
   }
+  function actLogSheet() {
+    if (!isAdm()) return;
+    var rows = (D.activity_log || []).slice(0, 60);
+    openSheet('<h2>' + T('actlog.h') + '</h2>' + (rows.length ? rows.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + (r.actor ? esc(nameOf(r.actor)) + ' ' : '') + T('log.' + r.action) + ' ' + T('log.k.' + r.kind) + (r.label ? ': ' + esc(r.label) : '') + '</div><div class="m"><span>' + I18N.ago(r.created_at) + '</span></div></div>'; }).join('') : '<p class="m" style="padding:14px 0">' + T('actlog.none') + '</p>'));
+  }
 
   /* ---------- data ---------- */
   async function load() {
     profiles = await Store.profiles();
-    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages', 'account_requests'];
-    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials' || n === 'chat_messages' || n === 'account_requests') return []; throw e; }); }));
+    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages', 'account_requests', 'activity_log'];
+    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials' || n === 'chat_messages' || n === 'account_requests' || n === 'activity_log') return []; throw e; }); }));
     names.forEach(function (n, i) { D[n] = res[i]; });
     autoStop();
   }
@@ -281,7 +286,7 @@
     var need = isMgr() ? pend + D.expenses.filter(function (r) { return r.status === 'pending'; }).length + D.resignations.filter(function (r) { return r.status === 'pending'; }).length : 0;
     var used = D.leaves.filter(function (l) { return l.user_id === me.id && l.type === 'annual' && l.status !== 'rejected' && l.status !== 'cancelled'; }).reduce(function (a, l) { return a + (l.days || 0); }, 0);
     var tot = CFG.annualLeaveDays || 21, left = Math.max(0, tot - used);
-    var h = '<h1>' + T('hi') + ' ' + esc((me.name || '').split(' ')[0]) + '</h1><button class="item" data-act="gsearch" style="margin:4px 0 14px;color:var(--mut)">' + L('Search tasks, clients, people', 'ابحث في المهام والعملاء والفريق') + '</button>' + '<button class="item" data-go="chat" style="margin:0 0 14px"><div class="t">' + L(isAdm() ? 'Chat with the team' : 'Chat with the admins', isAdm() ? 'شات الفريق' : 'شات الأدمنز') + (chatBadge() ? ' <span class="cdot">' + chatBadge() + '</span>' : '') + '</div></button>' + banners() + (isAdm() && pendReq() ? '<button class="item" data-act="accreq" style="margin:0 0 14px"><div class="t">' + T('acc.h') + ' <span class="cdot">' + pendReq() + '</span></div><div class="m"><span>' + T('acc.line') + '</span></div></button>' : '') + '<div class="grid">' +
+    var h = '<h1>' + T('hi') + ' ' + esc((me.name || '').split(' ')[0]) + '</h1><button class="item" data-act="gsearch" style="margin:4px 0 14px;color:var(--mut)">' + L('Search tasks, clients, people, files', 'ابحث في المهام والعملاء والفريق والملفات') + '</button>' + '<button class="item" data-go="chat" style="margin:0 0 14px"><div class="t">' + L(isAdm() ? 'Chat with the team' : 'Chat with the admins', isAdm() ? 'شات الفريق' : 'شات الأدمنز') + (chatBadge() ? ' <span class="cdot">' + chatBadge() + '</span>' : '') + '</div></button>' + banners() + (isAdm() && pendReq() ? '<button class="item" data-act="accreq" style="margin:0 0 14px"><div class="t">' + T('acc.h') + ' <span class="cdot">' + pendReq() + '</span></div><div class="m"><span>' + T('acc.line') + '</span></div></button>' : '') + '<div class="grid">' +
       '<div class="kpi red"><b>' + (isMgr() ? need : myOpen) + '</b><span>' + (isMgr() ? T('k.pending') : T('k.tasks')) + '</span></div>' +
       '<div class="kpi"><b>' + (isMgr() ? allOpen : pend) + '</b><span>' + (isMgr() ? T('k.tasks') : T('k.leaves')) + '</span></div>' +
       '<div class="kpi"><b>' + act + '</b><span>' + T('k.clients') + '</span></div>' +
@@ -295,6 +300,7 @@
     if (att.length) h += '<h2>' + T('attn') + '</h2>' + att.map(function (t) { var l = isLate(t); return '<button class="item ' + (l ? 'late' : 'soon') + '" data-task="' + t.id + '"><div class="t">' + esc(t.title) + '</div><div class="m">' + pill(l ? 'urgent' : 'high', T(l ? 'overdue' : 'soon')) + '<span>' + (t.team ? T('whole') : esc(nameOf(t.assigned_to))) + '</span><span>' + I18N.date(t.due_date) + '</span></div></button>'; }).join('');
     if (isMgr()) { var ov = D.invoices.filter(function (v) { return v.status !== 'paid' && v.due_date && v.due_date < ymd(new Date()); }); if (ov.length) h += '<button class="item late" data-client="' + ov[0].client_id + '" style="margin-top:12px"><div class="t">' + L('Unpaid and overdue', 'فواتير متأخرة') + ': ' + money(ov.reduce(function (s, v) { return s + Number(v.amount || 0); }, 0)) + '</div><div class="m"><span>' + ov.length + ' ' + L('invoices', 'فواتير') + ' · ' + esc(clientName(ov[0].client_id)) + '</span></div></button>'; }
     if (isMgr()) h += '<button class="item" data-act="report" style="margin-top:12px"><div class="t">' + T('report') + '</div><div class="m"><span>' + T('rep.line') + '</span></div></button>';
+    if (isAdm()) h += '<button class="item" data-act="actlog" style="margin-top:12px"><div class="t">' + T('actlog.h') + '</div><div class="m"><span>' + T('actlog.line') + '</span></div></button>';
     h += '<h2>' + T('recent') + '</h2>';
     var kinds = [['all', L('All', 'الكل')], ['tasks', L('Tasks', 'Tasks')], ['leaves', L('Leaves', 'الإجازات')], ['resign', L('Resignations', 'الاستقالات')]].filter(function (k) { return k[0] === 'all' || ev.some(function (e) { return e.p === k[0]; }); });
     if (kinds.length > 2) h += '<div class="chips">' + kinds.map(function (k) { return '<button class="chip' + (filters.act === k[0] ? ' on' : '') + '" data-f="act:' + k[0] + '">' + k[1] + '</button>'; }).join('') + '</div>';
@@ -530,7 +536,7 @@
   /* ---------- global search and CSV export ---------- */
   var L = function (en, ar) { return I18N.lang === 'ar' ? ar : en; };
   function searchSheet() {
-    openSheet('<h2>' + L('Search', 'بحث') + '</h2><input id="gq" type="search" placeholder="' + L('Tasks, clients, people', 'مهام، عملاء، أشخاص') + '" autocomplete="off"><div id="gres"></div>');
+    openSheet('<h2>' + L('Search', 'بحث') + '</h2><input id="gq" type="search" placeholder="' + L('Tasks, clients, people, files', 'مهام، عملاء، أشخاص، ملفات') + '" autocomplete="off"><div id="gres"></div>');
     var inp = $('#gq'); inp.focus();
     inp.oninput = function () {
       var q = inp.value.trim().toLowerCase(), h = '';
@@ -538,9 +544,13 @@
         var tk = D.tasks.filter(function (t) { return (t.title + ' ' + (t.description || '')).toLowerCase().indexOf(q) > -1; }).slice(0, 8);
         var cl = D.clients.filter(function (c) { return (c.name + ' ' + (c.contact || '')).toLowerCase().indexOf(q) > -1; }).slice(0, 6);
         var pp = profiles.filter(function (p) { return (p.name + ' ' + (p.email || '')).toLowerCase().indexOf(q) > -1; }).slice(0, 6);
+        var ff = (D.client_materials || []).filter(function (m) { return (m.title || '').toLowerCase().indexOf(q) > -1; }).slice(0, 6);
+        var fa = (D.assets || []).filter(function (a) { return ((a.name || '') + ' ' + (a.note || '')).toLowerCase().indexOf(q) > -1 && (a.scope !== 'company' || isAdm()); }).slice(0, 6);
         if (tk.length) h += '<h2>Tasks</h2>' + tk.map(function (t) { return '<button class="item" data-task="' + t.id + '"><div class="t">' + esc(t.title) + '</div></button>'; }).join('');
         if (cl.length) h += '<h2>Clients</h2>' + cl.map(function (c) { return '<button class="item" data-client="' + c.id + '"><div class="t">' + esc(c.name) + '</div></button>'; }).join('');
         if (pp.length) h += '<h2>' + L('People', 'الفريق') + '</h2>' + pp.map(function (p) { return '<button class="item" data-prof="' + p.id + '"><div class="t">' + esc(p.name) + '</div></button>'; }).join('');
+        if (ff.length) h += '<h2>' + L('Files', 'الملفات') + '</h2>' + ff.map(function (m) { return '<button class="item" data-mat="' + m.client_id + '"><div class="t">' + esc(m.title) + '</div><div class="m"><span>' + esc(clientName(m.client_id)) + '</span></div></button>'; }).join('');
+        if (fa.length) h += (ff.length ? '' : '<h2>' + L('Files', 'الملفات') + '</h2>') + fa.map(function (a) { return '<button class="item" data-asset="' + a.id + '"><div class="t">' + esc(a.name) + '</div><div class="m"><span>' + T('a.' + a.scope) + '</span></div></button>'; }).join('');
         if (!h) h = '<p class="m" style="padding:14px 0">' + L('Nothing found.', 'مفيش نتيجة.') + '</p>';
       }
       $('#gres').innerHTML = h;
@@ -1002,7 +1012,7 @@
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
     else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; render(0); }
@@ -1024,6 +1034,7 @@
     else if (d.cal) { if (d.cal === 'prev') calM = new Date(calM.getFullYear(), calM.getMonth() - 1, 1); else if (d.cal === 'next') calM = new Date(calM.getFullYear(), calM.getMonth() + 1, 1); else calDay = d.cal.slice(4); render(0); }
     else if (d.cm) { var q = d.cm.split(':'); toggleMember(q[0], q[1]); }
     else if (d.setrole) { var sr = d.setrole.split(':'); act(function () { return Store.update('profiles', sr[0], { role: sr[1] }); }, 'saved').then(function () { profileSheet(sr[0]); }); }
+    else if (d.dis) { var qd = d.dis.split(':'), dis = qd[1] === '1'; t.disabled = true; act(function () { return Store.setDisabled(qd[0], dis); }, 'saved').then(function (ok) { if (ok) profileSheet(qd[0]); }); }
     else if (d.cmp) { var q2 = d.cmp.split(':'); toggleMemberFromProfile(q2[0], q2[1]); }
     else if (d.cmopen) clientTeamSheet(d.cmopen);
     else if (d.cmdone) clientDetail(d.cmdone);
@@ -1036,6 +1047,7 @@
     else if (d.act === 'csv') exportCSV();
     else if (d.act === 'report') reportSheet();
     else if (d.act === 'log') logSheet();
+    else if (d.act === 'actlog') actLogSheet();
     else if (d.act === 'payroll') { payrollSheet(); }
     else if (d.act === 'paymonth') { payMonth = d.m; payrollSheet(); }
     else if (d.act === 'payedit') payEdit(d.u);
@@ -1064,7 +1076,7 @@
     catch (x) { var m = String(x && x.message || x), lk = /^locked:(\d+)/.exec(m);
       if (lk) err.textContent = T('auth.locked').replace('{m}', lk[1]);
       else if (/^bad:(\d+)/.test(m)) { err.textContent = T('auth.bad') + ' ' + T('auth.left').replace('{n}', /^bad:(\d+)/.exec(m)[1]); try { var rst = await Store.accountRequestStatus(em); if (rst === 'pending') err.textContent = T('auth.pending'); else if (rst === 'rejected') err.textContent = T('auth.rejected'); } catch (e2) {} }
-      else err.textContent = /bad|invalid/i.test(m) ? T('auth.bad') : /confirm/i.test(m) ? T('auth.confirm') : /invit|database error/i.test(m) ? T('auth.notinvited') : T('auth.err'); }
+      else err.textContent = /banned/i.test(m) ? T('auth.banned') : /bad|invalid/i.test(m) ? T('auth.bad') : /confirm/i.test(m) ? T('auth.confirm') : /invit|database error/i.test(m) ? T('auth.notinvited') : T('auth.err'); }
   };
   $('#demobtn').hidden = false;
   $('#demobtn').onclick = async function () { me = await Store.demoSeed(); enter(); };

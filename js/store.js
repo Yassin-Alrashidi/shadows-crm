@@ -200,6 +200,7 @@
       var j;
       try { j = await api('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: o.email, password: o.password } }); }
       catch (x) {
+        if (/banned/i.test(x && x.message || '')) throw new Error('banned');
         if (x.status === 400 || x.status === 401 || /invalid/i.test(x.message)) {
           var r = lockFail(em), srv = null;
           try { srv = await api('/rest/v1/rpc/report_failed_login', { method: 'POST', body: { p_email: em } }); } catch (e2) {}
@@ -217,7 +218,7 @@
       me = rows[0] ? { id: rows[0].id, email: rows[0].email, name: rows[0].name, role: rows[0].role, team: rows[0].team || '' } : { id: u.id, email: u.email, name: u.email, role: 'employee' };
       return me;
     },
-    profiles: async function () { return api('/rest/v1/profiles?select=id,email,name,role,team&order=created_at.asc', {}); },
+    profiles: async function () { return api('/rest/v1/profiles?select=id,email,name,role,team,disabled_at&order=created_at.asc', {}); },
     list: async function (t) { return api('/rest/v1/' + t + '?select=*&order=created_at.desc&limit=1000', {}); },
     insert: async function (t, row) { var j = await api('/rest/v1/' + t, { method: 'POST', body: row, headers: { Prefer: 'return=representation' } }); return j[0]; },
     update: async function (t, id, patch) { var j = await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } }); return j[0]; },
@@ -326,6 +327,10 @@
     decideAccount: async function (id, approve) {
       if (!live) return;
       return api('/rest/v1/rpc/decide_account', { method: 'POST', body: { p_id: id, p_approve: approve } });
+    },
+    setDisabled: async function (id, disabled) {
+      if (!live) return;
+      return api('/rest/v1/rpc/set_user_disabled', { method: 'POST', body: { p_user: id, p_disable: disabled } });
     },
     setRole: async function (id, role) {
       if (live) return remote.update('profiles', id, { role: role });
