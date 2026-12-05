@@ -389,7 +389,8 @@ html[data-theme=light] .authwings,html[data-theme=light] .bootin img.wings{filte
 #dial.open .eyebtn::before{opacity:0}
 body.lensbusy::after{visibility:hidden}
 /* v104: light mode owl = the reference on its rounded black plate, plate sized so the owl sits inside with margin */
-html[data-theme=light] .authwings,html[data-theme=light] .bootin img.wings{content:url(../assets/owl-plate.webp);width:min(350px,92%)!important;margin:0 auto 14px!important;border-radius:0}
+html[data-theme=light] .authwings{content:url(../assets/owl-plate.webp);width:min(350px,92%)!important;margin:0 auto 14px!important;border-radius:0}
+html[data-theme=light] .bootin img.wings{content:url(../assets/owl-splash.webp);width:min(420px,92vw)!important;margin:0 auto 10px!important;border-radius:0}
 
 /* client materials */
 .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:6px}
@@ -433,3 +434,7 @@ html[data-theme=light] .authwings,html[data-theme=light] .bootin img.wings{conte
 #chatfab:active{transform:scale(.93)}
 #chatfab em{position:absolute;top:-4px;inset-inline-end:-4px;min-width:20px;height:20px;line-height:20px;padding:0 5px;border-radius:12px;background:#E11827;color:#fff;font:800 12px/20px 'Archivo',sans-serif;font-style:normal;text-align:center;border:2px solid var(--bg);direction:ltr}
 @media (min-width:900px){#chatfab{inset-inline-end:auto!important;left:auto!important;right:max(18px,calc(50% - 470px))!important}}
+
+#alertcard{position:fixed;inset:0;z-index:99999;background:#000;display:flex;align-items:center;justify-content:center;padding:28px}#alertcard .acin{max-width:420px;width:100%;text-align:center}#alertcard small{color:var(--red,#e0212e);letter-spacing:.4em;font-weight:800;font-size:13px}#alertcard .acb{font-size:30px;font-weight:900;line-height:1.25;margin:22px 0;color:#fff;white-space:pre-wrap;word-break:break-word}#alertcard .acf{color:#8a8a8a;margin-bottom:28px;font-size:13px}
+.bootin img.wings.newowl{width:min(420px,92vw)}
+html[data-theme=light] #boot{background:#0a0a0b!important;color:#fff!important}html[data-theme=light] #boot .bootw,html[data-theme=light] #boot .bootin{color:#8a8a8a!important}html[data-theme=light] #boot img.wings{filter:none!important;opacity:1!important}
