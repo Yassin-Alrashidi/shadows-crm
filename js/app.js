@@ -108,11 +108,27 @@
   function banners() {
     var h = '', bc = D.broadcasts.filter(function (b) { return Date.now() - new Date(b.created_at) < 48 * 36e5; })[0], st = curStar();
     if (bc) h += '<div class="bc' + (bc.urgent ? ' urgent' : '') + '"><span class="stamp bcs">' + (bc.urgent ? T('bc.urgent') : T('bc.h')) + '</span><div class="l">' + T('bc.h') + (bc.urgent ? ' · ' + T('bc.urgent') : '') + '</div><div>' + esc(bc.body) + '</div><small style="color:var(--ash)">' + esc(nameOf(bc.from_user)) + ' · ' + I18N.ago(bc.created_at) + '</small></div>';
+    if (bc && bc.alert && isMgr()) { var ak = ackStat(bc); h += '<button class="item" data-ackview="' + bc.id + '" style="margin:0 0 12px"><div class="t">' + L('Alert seen by ', 'التنبيه اتشاف من ') + '<span dir="ltr">' + ak.seen.length + ' / ' + ak.all.length + '</span></div></button>'; }
     if (st) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(st.user_id)) + ' ' + OWLM + '</div></div></div>';
     if (isMgr()) h += '<div class="acts" style="margin:0 0 12px"><button class="btn" data-act="bcast">' + T('bc.new') + '</button><button class="btn" data-act="star">' + T('star.pick') + '</button></div>';
     return h;
   }
 
+
+  function ackStat(b) {
+    var all = profiles.filter(function (p) { return p.id !== b.from_user && !p.disabled_at; });
+    var ids = {}; (D.broadcast_acks || []).forEach(function (a) { if (a.broadcast_id === b.id) ids[a.user_id] = a.created_at; });
+    return { all: all, seen: all.filter(function (p) { return ids[p.id]; }), unseen: all.filter(function (p) { return !ids[p.id]; }), at: ids };
+  }
+  function ackSheet(id) {
+    var b = (D.broadcasts || []).filter(function (x) { return x.id === id; })[0]; if (!b) return;
+    var k = ackStat(b), others = (D.broadcasts || []).filter(function (x) { return x.alert && x.id !== id; }).sort(function (a, c) { return c.created_at.localeCompare(a.created_at); }).slice(0, 8);
+    openSheet('<h2>' + L('Alert seen by', 'مين شاف التنبيه') + '</h2><div class="card"><div class="t">' + esc(b.body) + '</div><small style="color:var(--ash)">' + esc(nameOf(b.from_user)) + ' · ' + I18N.ago(b.created_at) + '</small></div>' +
+      '<div class="card"><div class="row"><b>' + L('Seen', 'شافوه') + '</b><span dir="ltr"><b>' + k.seen.length + ' / ' + k.all.length + '</b></span></div><div class="bar"><i style="width:' + (k.all.length ? Math.round(k.seen.length / k.all.length * 100) : 0) + '%"></i></div></div>' +
+      '<h2>' + L('Seen', 'شافوه') + ' (' + k.seen.length + ')</h2>' + (k.seen.length ? k.seen.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)" dir="ltr">' + hm(k.at[p.id]) + '</span></div>'; }).join('') : EMPTY()) +
+      '<h2>' + L('Not yet', 'لسه') + ' (' + k.unseen.length + ')</h2>' + (k.unseen.length ? k.unseen.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)">-</span></div>'; }).join('') : EMPTY()) +
+      (others.length ? '<h2>' + L('Other alerts', 'تنبيهات تانية') + '</h2>' + others.map(function (x) { return '<button class="item" data-ackview="' + x.id + '"><div class="t">' + esc(x.body.slice(0, 60)) + '</div><div class="m"><span>' + I18N.ago(x.created_at) + '</span></div></button>'; }).join('') : ''));
+  }
   function alertCheck() {
     if (!me || document.getElementById('alertcard')) return;
     var b = (D.broadcasts || []).filter(function (x) { return x.alert && x.from_user !== me.id && !(D.broadcast_acks || []).some(function (a) { return a.broadcast_id === x.id && a.user_id === me.id; }); }).sort(function (a, c) { return c.created_at.localeCompare(a.created_at); })[0];
@@ -1029,7 +1045,7 @@
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis],[data-ackview]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
     else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; render(0); }
@@ -1057,6 +1073,7 @@
     else if (d.cmdone) clientDetail(d.cmdone);
     else if (d.newtask) newTask(d.newtask);
     else if (d.act === 'bcast') bcastSheet();
+    else if (d.ackview) ackSheet(d.ackview);
     else if (d.act === 'star') starSheet();
     else if (d.act === 'gsearch') searchSheet();
     else if (d.act === 'accreq') accSheet();
