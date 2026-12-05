@@ -389,7 +389,7 @@ html[data-theme=light] .authwings,html[data-theme=light] .bootin img.wings{filte
 #dial.open .eyebtn::before{opacity:0}
 body.lensbusy::after{visibility:hidden}
 /* v104: light mode owl = the reference on its rounded black plate, plate sized so the owl sits inside with margin */
-html[data-theme=light] .authwings{content:url(../assets/owl-plate.webp);width:min(350px,92%)!important;margin:0 auto 14px!important;border-radius:0}
+html[data-theme=light] .authwings{content:url(../assets/owl-login-plate.webp);width:min(350px,92%)!important;margin:0 auto 14px!important;border-radius:22px}
 html[data-theme=light] .bootin img.wings{content:url(../assets/owl-splash.webp);width:min(420px,92vw)!important;margin:0 auto 10px!important;border-radius:0}
 
 /* client materials */
