@@ -437,7 +437,7 @@
   var chatView = null;
   function chatBadge() { return isAdm() ? profiles.filter(function (p) { return p.role !== 'admin'; }).reduce(function (a, p) { return a + chatUnread(p.id); }, 0) : chatUnread(me.id); }
   /* v114: fixed chat bubble on the main screen */
-  function chatFab() { var b = $('#chatfab'); if (!b) return; var on = inPanel && ORDER[cur] === 'home'; b.hidden = !on; var n = on ? chatBadge() : 0, e = $('#chatfabn'); e.hidden = !n; e.textContent = n > 9 ? '9+' : n; }
+  function chatFab() { var b = $('#chatfab'); if (!b) return; var on = inPanel && ORDER[cur] !== 'chat'; b.hidden = !on; var n = on ? chatBadge() : 0, e = $('#chatfabn'); e.hidden = !n; e.textContent = n > 9 ? '9+' : n; }
   function seenMap() { try { return JSON.parse(localStorage.getItem('crm.chatseen.' + me.id) || '{}'); } catch (e) { return {}; } }
   function threadMsgs(uid) { return (D.chat_messages || []).filter(function (m) { return m.thread_user === uid; }).sort(function (a, b) { return a.created_at.localeCompare(b.created_at); }); }
   function chatUnread(uid) { var seen = seenMap()[uid] || ''; return threadMsgs(uid).filter(function (x) { return x.sender !== me.id && x.created_at > seen; }).length; }
