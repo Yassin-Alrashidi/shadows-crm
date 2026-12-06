@@ -162,7 +162,10 @@
   }
   var admins = function () { return profiles.filter(function (p) { return p.role === 'admin'; }).map(function (p) { return p.id; }); };
   function notify(ids, kind, ref, subject) {
-    var seen = {}; return Promise.all(ids.filter(function (x) { if (!x || x === me.id || seen[x]) return false; seen[x] = 1; return true; }).map(function (uid) { return Store.insert('notifications', { user_id: uid, kind: kind, ref: ref, subject: subject || '', actor: me.id, read: false }); }));
+    var seen = {}, rows = [];
+    (ids || []).forEach(function (x) { if (!x || x === me.id || seen[x]) return; seen[x] = 1; rows.push({ user_id: x, kind: kind, ref: ref, subject: subject || '', actor: me.id, read: false }); });
+    if (!rows.length) return Promise.resolve();
+    return Store.noteSave(rows).catch(function () {});
   }
   var unread = function () { return D.notifications.filter(function (n) { return n.user_id === me.id && !n.read; }); };
   var overdueInv = function () { return isMgr() ? D.invoices.filter(function (v) { return v.status !== 'paid' && v.due_date && v.due_date < ymd(new Date()); }) : []; };
@@ -295,7 +298,17 @@
   }
   window.addEventListener('offline', function () { toast(T('offline')); });
   window.addEventListener('online', function () { toast(L('Back online', 'رجع الإنترنت')); });
-  async function act(fn, okMsg) { try { await fn(); await load(); render(0); if (okMsg) toast(T(okMsg)); return true; } catch (e) { toast(navigator.onLine === false ? L('No internet. Nothing was saved.', 'مفيش إنترنت. محصلش حفظ.') : T('fail')); return false; } }
+  function failMsg(e) {
+    if (navigator.onLine === false) return L('No internet. Nothing was saved.', 'مفيش إنترنت. محصلش حفظ.');
+    var s = e && e.status;
+    if (s === 401) return L('Your session ended. Sign in again.', 'الجلسة انتهت. سجّل دخول تاني.');
+    if (s === 403) return L('You are not allowed to do that.', 'مش مسموح لك بالإجراء ده.');
+    if (s === 409) return L('That already exists.', 'موجود بالفعل.');
+    if (s === 400 || s === 422) return L('Check the fields and try again.', 'راجع البيانات وجرّب تاني.');
+    if (s >= 500) return L('The server is not responding. Try again.', 'السيرفر مش راضي يستجيب. جرّب تاني.');
+    return T('fail');
+  }
+  async function act(fn, okMsg) { try { await fn(); await load(); render(0); if (okMsg) toast(T(okMsg)); return true; } catch (e) { toast(failMsg(e)); return false; } }
 
   /* ---------- panels ---------- */
   var EMPTY = function () { return '<div class="empty e-' + (ORDER[cur] || 'home') + '"><svg class="emptyeye" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/></svg><div>' + EMPTYTXT() + '</div></div>'; };

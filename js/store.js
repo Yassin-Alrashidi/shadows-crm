@@ -221,6 +221,7 @@
     profiles: async function () { return api('/rest/v1/profiles?select=id,email,name,role,team,disabled_at&order=created_at.asc', {}); },
     list: async function (t) { return api('/rest/v1/' + t + '?select=*&order=created_at.desc&limit=1000', {}); },
     insert: async function (t, row) { var j = await api('/rest/v1/' + t, { method: 'POST', body: row, headers: { Prefer: 'return=representation' } }); return j[0]; },
+    noteSave: async function (rows) { await api('/rest/v1/notifications', { method: 'POST', body: rows, headers: { Prefer: 'return=minimal' } }); },
     update: async function (t, id, patch) { var j = await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } }); return j[0]; },
     remove: async function (t, id) { await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'DELETE' }); },
     saveRequired: async function (day, time, uid) {
@@ -312,6 +313,13 @@
       if (live) return remote.list(t);
       var src = demo.t(t); if (t === 'payroll' && me && me.role !== 'admin') src = src.filter(function (r) { return r.user_id === me.id; });   // demo mirror of the RLS rule
       return src.slice().sort(function (a, b) { return (b.created_at || '').localeCompare(a.created_at || ''); });
+    },
+    noteSave: async function (rows) {
+      if (!rows || !rows.length) return;
+      if (live) return remote.noteSave(rows);
+      var all = demo.t('notifications');
+      rows.forEach(function (r) { var x = Object.assign({}, r); x.id = uid(); x.created_at = now(); all.push(x); });
+      demo.saveT('notifications', all);
     },
     insert: async function (t, row) {
       row = Object.assign({}, row);
