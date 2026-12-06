@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '130';
+  var BUILD = '131';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'chat', 'expenses', 'salary', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
@@ -210,7 +210,8 @@
     var mine = D.tasks.filter(function (t) { return t.assigned_to === uid; });
     var done = mine.filter(function (t) { return t.status === 'done'; }), open = mine.filter(function (t) { return t.status !== 'done'; }), late = open.filter(isLate);
     var used = D.leaves.filter(function (l) { return l.user_id === uid && l.type === 'annual' && (l.status === 'approved' || l.status === 'pending'); }).reduce(function (s, l) { return s + (l.days || 0); }, 0), tot = CFG.annualLeaveDays || 21;
-    openSheet('<h2>' + esc(p.name) + '</h2>' + (curStar() && curStar().user_id === uid ? '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small></div></div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(p.email) + ' · ' + T('role.' + p.role) + '</p>' +
+    openSheet('<h2>' + esc(p.name || p.email) + '</h2>' + (curStar() && curStar().user_id === uid ? '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small></div></div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(p.email) + ' · ' + T('role.' + p.role) + '</p>' +
+      (me.role === 'admin' || uid === me.id ? '<label class="fld"><span>' + L('Name', 'الاسم') + '</span><input data-pname="' + uid + '" maxlength="60" value="' + esc(p.name || '') + '" autocomplete="off"></label>' : '') +
       (isMgr() ? '<label class="fld"><span>' + T('team.of') + '</span><select data-team="' + uid + '">' + ['']. concat(TEAMS).map(function (tm) { return '<option value="' + tm + '"' + ((p.team || '') === tm ? ' selected' : '') + '>' + teamLabel(tm) + '</option>'; }).join('') + '</select></label>' : (p.team ? '<p class="sub">' + teamLabel(p.team) + '</p>' : '')) +
       (me.role === 'admin' && uid !== me.id && p.role !== 'admin' ? '<h2>' + L('Access', 'الصلاحيات') + '</h2><div class="chips">' + ['employee', 'manager'].map(function (r) { return '<button class="' + (p.role === r ? 'on' : '') + '" data-setrole="' + uid + ':' + r + '">' + T('role.' + r) + '</button>'; }).join('') + '</div><p class="m" style="color:var(--mut);margin:8px 0 0">' + L('Employee: own tasks, leaves and expenses. Manager: also approves requests, runs the team and clients. The two admins are fixed and see everything, including salaries and roles.', 'موظف: مهامه وإجازاته ومصروفاته. مدير: كمان بيوافق على الطلبات وبيدير الفريق والعملاء. الأدمن اتنين ثابتين وبيشوفوا كل حاجة، ومعاها المرتبات والصلاحيات.') + '</p>' + (p.disabled_at ? '<p style="margin:10px 0 0">' + pill('urgent', T('dis.on')) + '</p>' : '') + '<div class="acts" style="margin:10px 0 0"><button class="btn' + (p.disabled_at ? '' : ' danger') + '" data-dis="' + uid + ':' + (p.disabled_at ? '0' : '1') + '">' + T(p.disabled_at ? 'en.btn' : 'dis.btn') + '</button></div>' : '') +
       '<h2>' + T('prof.clients') + '</h2>' + workLine(uid) + (isMgr() ? '<div class="pick">' + D.clients.filter(function (c) { return c.status !== 'closed'; }).map(function (c) { var on = D.client_members.some(function (m) { return m.client_id === c.id && m.user_id === uid; }); return '<button class="pk' + (on ? ' on' : '') + '" data-cmp="' + c.id + ':' + uid + '"><span>' + esc(c.name) + '</span></button>'; }).join('') + '</div>' : D.client_members.filter(function (m) { return m.user_id === uid; }).map(function (m) { return pill('active', clientName(m.client_id)); }).join('')) +
@@ -636,7 +637,7 @@
         var fa = (D.assets || []).filter(function (a) { return ((a.name || '') + ' ' + (a.note || '')).toLowerCase().indexOf(q) > -1 && (a.scope !== 'company' || isAdm()); }).slice(0, 6);
         if (tk.length) h += '<h2>Tasks</h2>' + tk.map(function (t) { return '<button class="item" data-task="' + t.id + '"><div class="t">' + esc(t.title) + '</div></button>'; }).join('');
         if (cl.length) h += '<h2>Clients</h2>' + cl.map(function (c) { return '<button class="item" data-client="' + c.id + '"><div class="t">' + esc(c.name) + '</div></button>'; }).join('');
-        if (pp.length) h += '<h2>' + L('People', 'الفريق') + '</h2>' + pp.map(function (p) { return '<button class="item" data-prof="' + p.id + '"><div class="t">' + esc(p.name) + '</div></button>'; }).join('');
+        if (pp.length) h += '<h2>' + L('People', 'الفريق') + '</h2>' + pp.map(function (p) { return '<button class="item" data-prof="' + p.id + '"><div class="t">' + esc(p.name || p.email) + '</div></button>'; }).join('');
         if (ff.length) h += '<h2>' + L('Files', 'الملفات') + '</h2>' + ff.map(function (m) { return '<button class="item" data-mat="' + m.client_id + '"><div class="t">' + esc(m.title) + '</div><div class="m"><span>' + esc(clientName(m.client_id)) + '</span></div></button>'; }).join('');
         if (fa.length) h += (ff.length ? '' : '<h2>' + L('Files', 'الملفات') + '</h2>') + fa.map(function (a) { return '<button class="item" data-asset="' + a.id + '"><div class="t">' + esc(a.name) + '</div><div class="m"><span>' + T('a.' + a.scope) + '</span></div></button>'; }).join('');
         if (!h) h = '<p class="m" style="padding:14px 0">' + L('Nothing found.', 'مفيش نتيجة.') + '</p>';
@@ -676,14 +677,14 @@
     };
   }
   V.me = function () {
-    var h = '<h1>' + esc(me.name) + '</h1>' + (Store.inDemo() ? '<div style="margin:-2px 0 12px;font-size:12px;font-weight:800;letter-spacing:.14em;color:#e0212e">' + L('DEMO · NOTHING HERE IS SAVED', 'تجريبي · مفيش حاجة بتتحفظ') + '</div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(me.email) + ' · ' + T('role.' + me.role) + (me.team ? ' · ' + teamLabel(me.team) : '') + '</p>' +
+    var h = '<h1>' + esc(me.name || me.email) + '</h1>' + (Store.inDemo() ? '<div style="margin:-2px 0 12px;font-size:12px;font-weight:800;letter-spacing:.14em;color:#e0212e">' + L('DEMO · NOTHING HERE IS SAVED', 'تجريبي · مفيش حاجة بتتحفظ') + '</div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(me.email) + ' · ' + T('role.' + me.role) + (me.team ? ' · ' + teamLabel(me.team) : '') + '</p>' +
       '<div class="acts" style="margin:0 0 14px"><button class="btn" id="mlang">' + T('lang') + '</button>' + (Store.inDemo() ? '' : '<button class="btn" id="mpw">' + L('Change password', 'تغيير كلمة السر') + '</button>') + '<button class="btn danger" id="mout">' + T('logout') + '</button></div><p class="sub">' + T('install') + '</p>';
     h += '<button class="item" data-prof="' + me.id + '">' + T('prof.open') + '</button><button class="item" data-go="salary">' + L('My salary', 'راتبي') + '</button><button class="item" data-act="gsearch">' + L('Search', 'بحث') + '</button>' + (isAdm() ? '<button class="item" data-act="payroll">' + L('Payroll', 'الرواتب') + '</button>' : '');
     if (isMgr()) {
       h += '<div class="acts" style="margin:0 0 6px"><button class="btn" data-act="report">' + T('report') + '</button><button class="btn" data-act="log">' + T('log') + '</button><button class="btn" data-act="csv">' + L('Export CSV', 'تصدير CSV') + '</button></div>';
       h += '<h2>' + T('team.h') + '</h2>' + profiles.map(function (p) {
         var sel = pill(p.role, T('role.' + p.role));
-        return '<button class="item row" data-prof="' + p.id + '"><div><div class="t">' + esc(p.name) + '</div><small dir="ltr" style="color:var(--ash)">' + esc(p.email) + '</small>' + (p.team ? '<small style="color:var(--ash);display:block">' + teamLabel(p.team) + '</small>' : '') + '</div>' + sel + '</button>'; }).join('');
+        return '<button class="item row" data-prof="' + p.id + '"><div><div class="t">' + esc(p.name || p.email) + '</div><small dir="ltr" style="color:var(--ash)">' + esc(p.email) + '</small>' + (p.team ? '<small style="color:var(--ash);display:block">' + teamLabel(p.team) + '</small>' : '') + '</div>' + sel + '</button>'; }).join('');
     }
     return h;
   };
@@ -1110,7 +1111,7 @@
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis],[data-ackview]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis],[data-disgo],[data-ackview]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
     else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; render(0); }
@@ -1132,6 +1133,8 @@
     else if (d.cal) { if (d.cal === 'prev') calM = new Date(calM.getFullYear(), calM.getMonth() - 1, 1); else if (d.cal === 'next') calM = new Date(calM.getFullYear(), calM.getMonth() + 1, 1); else calDay = d.cal.slice(4); render(0); }
     else if (d.cm) { var q = d.cm.split(':'); toggleMember(q[0], q[1]); }
     else if (d.setrole) { var sr = d.setrole.split(':'); act(function () { return Store.update('profiles', sr[0], { role: sr[1] }); }, 'saved').then(function () { profileSheet(sr[0]); }); }
+    else if (d.dis && d.dis.split(':')[1] === '1') { var xp = profiles.filter(function (x) { return x.id === d.dis.split(':')[0]; })[0]; if (xp) openSheet('<h2>' + L('Remove ', 'طرد ') + esc(xp.name || xp.email) + '</h2><p class="sub">' + L('The account closes now and this person cannot sign in. Their tasks, attendance, payroll and requests all stay exactly as they are. You can bring them back any time.', 'الحساب بيتقفل دلوقتي والشخص ده مش هيقدر يدخل. المهام والحضور والمرتبات والطلبات بتاعته كلها بتفضل زي ما هي. تقدر ترجّعه في أي وقت.') + '</p><div class="acts"><button class="btn danger" data-disgo="' + xp.id + '">' + L('Remove', 'طرد') + '</button><button class="btn ghost" data-prof="' + xp.id + '">' + T('cancel') + '</button></div>'); }
+    else if (d.disgo) { t.disabled = true; act(function () { return Store.setDisabled(d.disgo, true); }, 'saved').then(function (ok) { if (ok) profileSheet(d.disgo); else t.disabled = false; }); }
     else if (d.dis) { var qd = d.dis.split(':'), dis = qd[1] === '1'; t.disabled = true; act(function () { return Store.setDisabled(qd[0], dis); }, 'saved').then(function (ok) { if (ok) profileSheet(qd[0]); }); }
     else if (d.cmp) { var q2 = d.cmp.split(':'); toggleMemberFromProfile(q2[0], q2[1]); }
     else if (d.cmopen) clientTeamSheet(d.cmopen);
@@ -1155,7 +1158,7 @@
     else if (d.nref) { closeSheet(); goto(ORDER.indexOf(d.nref)); }
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
-  document.addEventListener('change', function (e) { if (e.target.id === 'attd') { attDay = e.target.value; if (!reqDay) reqDay = attDay; render(0); return; } if (e.target.id === 'reqday') { reqDay = e.target.value || reqDay; render(0); return; } if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
+  document.addEventListener('change', function (e) { if (e.target.dataset && e.target.dataset.pname !== undefined) { var pu = e.target.dataset.pname, pv = e.target.value.replace(/\s+/g, ' ').trim().slice(0, 60), po = profiles.filter(function (x) { return x.id === pu; })[0]; if (!po || pv === (po.name || '')) return; if (!pv) { toast(L('The name cannot be empty.', 'الاسم مينفعش يبقى فاضي.')); profileSheet(pu); return; } act(function () { return Store.update('profiles', pu, { name: pv }); }, 'saved').then(function () { profileSheet(pu); }); return; } if (e.target.id === 'attd') { attDay = e.target.value; if (!reqDay) reqDay = attDay; render(0); return; } if (e.target.id === 'reqday') { reqDay = e.target.value || reqDay; render(0); return; } if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheetOpen) closeSheet(); });
   $('#stage').addEventListener('click', function (e) { var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(); if (e.target.closest('#reqsave')) return saveReqTime(); var pwb = e.target.closest('#mpw'); if (pwb) return pwSheet(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
 
