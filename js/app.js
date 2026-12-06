@@ -1159,6 +1159,14 @@
       try { console.warn('attendance_required save failed', e); } catch (x) {}
     });
   }
+  function pushTokenNow() { try { return window.__shadowsPushToken || localStorage.getItem('shadows.pushToken') || ''; } catch (e) { return window.__shadowsPushToken || ''; } }
+  function syncPushToken(drop) {
+    try {
+      var t = pushTokenNow();
+      if (!t || !me || Store.mode !== 'live' || Store.inDemo()) return;
+      if (drop) Store.pushDrop(t); else Store.pushSave(t);
+    } catch (e) {}
+  }
   function toggleAttend() { if (myCheckin()) return; act(function () { return Store.insert('attendance', {}); }, 'att.hi'); }
   function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'materials') matForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
   function toggleLang() { I18N.set(I18N.lang === 'ar' ? 'en' : 'ar'); chrome(); if (me) { render(0); buildMenu(); dset(DI(cur)); } }
