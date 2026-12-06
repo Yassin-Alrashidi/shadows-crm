@@ -1122,16 +1122,15 @@
     var m = v.match(/^([0-9]{1,2}):([0-9]{2})$/);
     if (!m || (+m[1]) > 23 || (+m[2]) > 59) { toast(L('Write the time as HH:MM, 24 hours.', 'اكتب الميعاد بالشكل HH:MM بنظام 24 ساعة.')); return; }
     v = ('0' + m[1]).slice(-2) + ':' + m[2];
-    var row = (D.attendance_required || []).filter(function (x) { return x.day === attDay; })[0];
-    act(function () { return row ? Store.update('attendance_required', row.id, { required_time: v, set_by: me.id }) : Store.insert('attendance_required', { day: attDay, required_time: v, set_by: me.id }); }, 'saved');
-  }
-  function pushTokenNow() { try { return window.__shadowsPushToken || localStorage.getItem('shadows.pushToken') || ''; } catch (e) { return window.__shadowsPushToken || ''; } }
-  function syncPushToken(drop) {
-    try {
-      var t = pushTokenNow();
-      if (!t || !me || Store.mode !== 'live' || Store.inDemo()) return;
-      if (drop) Store.pushDrop(t); else Store.pushSave(t);
-    } catch (e) {}
+    var b = $('#reqsave'); if (b) { b.disabled = true; }
+    Store.saveRequired(attDay, v).then(function () { return load(); }).then(function () {
+      render(0); toast(T('saved'));
+    }).catch(function (e) {
+      if (b) { b.disabled = false; }
+      var msg = (e && e.message) ? String(e.message).slice(0, 140) : '';
+      toast(L('Could not save: ', 'معرفتش أحفظ: ') + msg);
+      try { console.warn('attendance_required save failed', e); } catch (x) {}
+    });
   }
   function toggleAttend() { if (myCheckin()) return; act(function () { return Store.insert('attendance', {}); }, 'att.hi'); }
   function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'materials') matForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }

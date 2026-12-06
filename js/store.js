@@ -223,6 +223,9 @@
     insert: async function (t, row) { var j = await api('/rest/v1/' + t, { method: 'POST', body: row, headers: { Prefer: 'return=representation' } }); return j[0]; },
     update: async function (t, id, patch) { var j = await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } }); return j[0]; },
     remove: async function (t, id) { await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'DELETE' }); },
+    saveRequired: async function (day, time, uid) {
+      return api('/rest/v1/attendance_required?on_conflict=day', { method: 'POST', body: { day: day, required_time: time, set_by: uid }, headers: { Prefer: 'resolution=merge-duplicates,return=representation' } });
+    },
     pushSave: async function (token) {
       if (!live || !me || !token) return;
       try {
@@ -312,7 +315,7 @@
     },
     insert: async function (t, row) {
       row = Object.assign({}, row);
-      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'chat_messages', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll'].indexOf(t) < 0) row.user_id = me.id;
+      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'chat_messages', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll', 'attendance_required'].indexOf(t) < 0) row.user_id = me.id;
       if (live) return remote.insert(t, row);
       row.id = uid(); row.created_at = now(); if (t === 'tasks') row.updated_at = row.created_at; if (t === 'attendance') { row.check_in = row.created_at; row.check_out = null; }
       var rows = demo.t(t); rows.push(row); demo.saveT(t, rows); return row;
@@ -327,6 +330,12 @@
       return demo.t(t).filter(function (r) { return r[col] === val; });
     },
     remove: async function (t, id) { if (live) return remote.remove(t, id); demo.saveT(t, demo.t(t).filter(function (x) { return x.id !== id; })); },
+    saveRequired: function (day, time) {
+      if (live) return remote.saveRequired(day, time, me.id);
+      var rows = demo.t('attendance_required'), r = rows.filter(function (x) { return x.day === day; })[0];
+      if (r) { r.required_time = time; r.set_by = me.id; } else { rows.push({ id: uid(), day: day, required_time: time, set_by: me.id, created_at: now() }); }
+      demo.saveT('attendance_required', rows); return Promise.resolve();
+    },
     pushSave: function (token) { return live ? remote.pushSave(token) : Promise.resolve(); },
     pushDrop: function (token) { return live ? remote.pushDrop(token) : Promise.resolve(); },
     requestAccount: async function (email, password, role) {
