@@ -295,7 +295,7 @@ html:not([data-theme=dark]) body{background:#fff!important}
 @media (min-width:900px){
   .panel{max-width:920px!important;padding-inline:36px!important}
   #burger{left:max(18px,calc(50% - 470px))!important;right:auto!important}
-  #addb{right:max(18px,calc(50% - 470px))!important;left:auto!important}
+  #addb{right:max(21px,calc(50% - 467px))!important;left:auto!important}
   .panel .grid{grid-template-columns:repeat(3,1fr)!important}
   .grid .kpi:first-child{grid-column:1/-1}
   .board{grid-template-columns:repeat(3,1fr)!important}
@@ -438,3 +438,7 @@ html[data-theme=light] .bootin img.wings{content:url(../assets/owl-splash.webp);
 #alertcard{position:fixed;inset:0;z-index:99999;background:#000;display:flex;align-items:center;justify-content:center;padding:28px}#alertcard .acin{max-width:420px;width:100%;text-align:center}#alertcard small{color:var(--red,#e0212e);letter-spacing:.4em;font-weight:800;font-size:13px}#alertcard .acb{font-size:30px;font-weight:900;line-height:1.25;margin:22px 0;color:#fff;white-space:pre-wrap;word-break:break-word}#alertcard .acf{color:#8a8a8a;margin-bottom:28px;font-size:13px}
 .bootin img.wings.newowl{width:min(420px,92vw)}
 html[data-theme=light] #boot{background:#0a0a0b!important;color:#fff!important}html[data-theme=light] #boot .bootw,html[data-theme=light] #boot .bootin{color:#8a8a8a!important}html[data-theme=light] #boot img.wings{filter:none!important;opacity:1!important}
+
+/* add button: sits above the chat bubble on every screen with an add action */
+#addb{inset-inline-end:auto!important;left:auto!important;right:16px!important;top:auto!important;bottom:calc(var(--sab) + 86px)!important;width:52px!important;height:52px!important}
+@media (min-width:900px){#addb{right:max(18px,calc(50% - 470px))!important;left:auto!important}}

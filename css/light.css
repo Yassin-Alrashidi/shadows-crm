@@ -29,7 +29,7 @@ body{font-family:'Cairo','Archivo',system-ui,sans-serif!important}
 .starcard{outline:0!important;border-color:#E11827!important}.starcard img{filter:none!important}.starcard small{color:#E11827!important}
 #burger{background:var(--bg)!important;border:1px solid var(--ln)!important;border-radius:14px!important;top:calc(var(--sat) + 14px)!important;inset-inline-start:16px!important;left:auto}
 #burger span{background:var(--fg)!important}
-#addb{background:#E11827!important;color:#fff!important;border-radius:50%!important;width:46px!important;height:46px!important;border:0!important;box-shadow:none!important;top:calc(var(--sat) + 14px)!important;inset-inline-end:16px!important}
+#addb{background:#E11827!important;color:#fff!important;border-radius:50%!important;width:52px!important;height:52px!important;border:0!important;box-shadow:none!important;top:auto!important;bottom:calc(var(--sab) + 86px)!important;inset-inline-end:16px!important}
 #menu{background:var(--bg)!important;color:var(--fg)!important;border-inline-end:1px solid var(--ln)!important;box-shadow:none!important}
 #menubg{background:rgba(23,22,26,.35)!important}
 .menuitem{background:var(--bg)!important;color:var(--fg)!important;border:0!important;border-bottom:1px solid var(--ln)!important;border-radius:0!important;font-family:'Cairo','Archivo',sans-serif!important;text-transform:none!important;letter-spacing:0!important}
