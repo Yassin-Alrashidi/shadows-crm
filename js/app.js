@@ -516,7 +516,7 @@
   function chatSend() {
     var inp = $('#chin'), uid = chatOwner(); if (!inp || !uid) return; var b = inp.value.trim(); if (!b) return; inp.value = '';
     var go = isAdm() ? [uid] : admins();
-    Store.insert('chat_messages', { thread_user: uid, sender: me.id, body: b.slice(0, 2000) }).then(function () { return notify(go, 'chat', 'chat', ''); }).then(function () { return load(); }).then(function () { chatPaint(true); })
+    Store.insert('chat_messages', { thread_user: uid, sender: me.id, body: b.slice(0, 2000) }).then(function () { return notify(go, 'chat', 'chat', b.slice(0, 90)); }).then(function () { return load(); }).then(function () { chatPaint(true); })
       .catch(function () { inp.value = b; toast(navigator.onLine === false ? L('No internet. Nothing was sent.', 'مفيش إنترنت. الرسالة ما اتبعتتش.') : T('fail')); });
   }
   function chatOpen(uid) { chatView = uid; openSheet('<div class="acts" style="margin:0 0 8px"><button class="btn ghost" data-act="chlist">‹ ' + T('back') + '</button></div><h2>' + esc(nameOf(uid)) + '</h2>' + threadHtml(uid)); setTimeout(function () { chatPaint(true); }, 0); }
@@ -806,12 +806,12 @@
       var row = { title: f('#ft').trim(), assigned_to: team ? null : (mgr ? f('#fw') : me.id), team: team, priority: f('#fp'), due_date: f('#fdu') || null, description: f('#fd'), client_id: f('#fcl') || null };
       if (t) {
         var moved = row.assigned_to !== t.assigned_to || !!row.team !== !!t.team;
-        var okE = await act(async function () { var r = await Store.update('tasks', t.id, row); if (moved) await notify(row.team ? allIds() : [row.assigned_to], 'task_assigned', 'tasks', row.title); return r; }, 'saved');
+        var okE = await act(async function () { var r = await Store.update('tasks', t.id, row); if (moved) await notify(row.team ? allIds() : [row.assigned_to], 'task_moved', 'tasks', row.title); return r; }, 'saved');
         if (okE) { closeSheet(); taskDetail(t.id); }
         return;
       }
       row.status = 'todo';
-      var ok = await act(async function () { var r = await Store.insert('tasks', row); if (pv) await Store.insert('voice_notes', { task_id: r.id, audio: pv.data, secs: pv.secs }); await notify(team ? allIds() : [row.assigned_to], 'task_assigned', 'tasks', row.title); return r; }, 'sent');
+      var ok = await act(async function () { var r = await Store.insert('tasks', row); if (pv) await Store.insert('voice_notes', { task_id: r.id, audio: pv.data, secs: pv.secs }); await notify(team ? allIds() : [row.assigned_to], team ? 'task_team' : 'task_assigned', 'tasks', row.title); return r; }, 'sent');
       if (ok) { closeSheet(); goto(ORDER.indexOf('tasks')); }
     };
   }
