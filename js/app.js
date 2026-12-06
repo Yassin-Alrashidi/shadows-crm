@@ -1174,7 +1174,8 @@
       function row(kind, st) {
         var t = kind === 'n' ? L('Notifications', 'الإشعارات') : L('Microphone', 'المايك'), why = kind === 'n' ? L('So you hear about tasks, decisions and team messages.', 'عشان توصلك المهام والقرارات ورسايل الفريق.') : L('Only when you press record, for voice notes.', 'بس لما تدوس تسجيل، للملاحظات الصوتية.');
         var right = gOk(st) ? '<span class="gok">✓</span>' : st === 'denied' ? '' : '<button class="btn" data-gbtn="' + kind + '">' + L('Allow', 'سماح') + '</button>';
-        var note = st === 'denied' ? '<p class="gerr">' + how(kind) + '</p>' : st === 'unsupported' ? '<p class="gerr">' + (kind === 'n' ? L('This browser cannot show notifications here. Install the app to the home screen to get them.', 'المتصفح ده مش بيعرض إشعارات هنا. ثبّت التطبيق على الشاشة الرئيسية عشان توصلك.') : L('This browser cannot record here.', 'المتصفح ده مش بيسجّل هنا.')) + '</p>' : '';
+        var inApp = false; try { inApp = !!(window.Android && window.Android.theme); } catch (e) {}
+        var note = st === 'denied' ? '<p class="gerr">' + how(kind) + '</p>' : st === 'unsupported' ? '<p class="gerr">' + (kind === 'n' ? (inApp ? L('Notifications are not in the app yet. Everything still shows up inside the app.', 'الإشعارات لسه مش جوّه التطبيق. وكل حاجة بتظهر جوّه التطبيق.') : L('This browser cannot show notifications here. Install the app to the home screen to get them.', 'المتصفح ده مش بيعرض إشعارات هنا. ثبّت التطبيق على الشاشة الرئيسية عشان توصلك.')) : L('This browser cannot record here.', 'المتصفح ده مش بيسجّل هنا.')) + '</p>' : '';
         return '<div class="grow' + (gOk(st) ? ' done' : '') + '"><div class="gt"><b>' + t + '</b><span>' + why + '</span></div>' + right + '</div>' + note;
       }
       async function paint() {
