@@ -287,6 +287,7 @@
       ensure: function () { if (!RT.stopped && !RT.ws) { RT.retry = 0; rtOpen(); } }
     },
     session: async function () { return live ? remote.session() : demo.session(); },
+    forgetLocal: function () { me = null; tok = null; try { LS.removeItem('crm.tok'); LS.removeItem('crm.entered'); } catch (e) {} },
     signOut: async function () { me = null; if (dm) { dm = false; live = liveCfg; LS = realLS; Store.mode = live ? 'live' : 'demo'; return; } if (live) { try { await api('/auth/v1/logout', { method: 'POST' }); } catch (e) {} tok = null; LS.removeItem('crm.tok'); } else LS.removeItem('crm.session'); },
     demoSeed: async function () {
       if (liveCfg && !dm) { RT.stopped = true; try { Store.realtime.stop(); } catch (e) {} dm = true; live = false; LS = memLS(); Store.mode = 'demo'; }
