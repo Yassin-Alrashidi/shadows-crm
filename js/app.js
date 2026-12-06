@@ -3,6 +3,8 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
+  /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
+  var BUILD = '130';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'chat', 'expenses', 'salary', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
@@ -1351,6 +1353,17 @@
     setTimeout(function () { var b = $('#boot'); if (b) { b.style.opacity = 0; setTimeout(function () { try { b.remove(); } catch (e) {} }, 450); } }, 8000);
     if (me) { try { await enter(); } catch (e) { $('#auth').hidden = false; } } else { $('#auth').hidden = false; }
     $('#boot').style.opacity = 0; setTimeout(function () { $('#boot').remove(); }, 450);
-    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(function () {});
+    var av = $('#appver'); if (av) av.textContent = 'v' + BUILD;
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+      /* a new worker posts its build. Reload once, only for a real version change, never under an open sheet. */
+      navigator.serviceWorker.addEventListener('message', function (ev) {
+        var v = ev.data && ev.data.v;
+        if (!v || v === 'shadows-crm-v' + BUILD) return;
+        try { if (sessionStorage.getItem('crm.swv') === v) return; sessionStorage.setItem('crm.swv', v); } catch (e) { return; }
+        if (sheetOpen) return;
+        location.reload();
+      });
+    }
   })();
 })();
