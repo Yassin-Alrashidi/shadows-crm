@@ -363,36 +363,64 @@
   function hm(s) { return new Date(s).toLocaleTimeString(I18N.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); }
   function cairoDay(ms) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
   function myCheckin() { var d = cairoDay(Date.now()); return D.attendance.filter(function (r) { return r.user_id === me.id && cairoDay(r.check_in) === d; })[0]; }
-  var attDay = null;
+  var attDay = null, reqDay = null;
   function reqFor(day) { var r = (D.attendance_required || []).filter(function (x) { return x.day === day; })[0]; return r ? String(r.required_time) : null; }
   function hmMins(t) { if (!t) return null; var p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
   function cairoMins(ms) { try { var p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)).split(':'); return (+p[0]) * 60 + (+p[1]); } catch (e) { var d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); } }
   function hm24(s) { try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(s)); } catch (e) { return hm(s); } }
+  function to12(t) {
+    if (!t) return '';
+    var p = String(t).split(':'); var h = +p[0] || 0, m = p[1] || '00';
+    var ap = h >= 12 ? 'م' : 'ص'; var hh = h % 12; if (hh === 0) hh = 12;
+    return ('0' + hh).slice(-2) + ':' + String(m).slice(0, 2) + ' ' + ap;
+  }
+  function from12(v) {
+    var s0 = String(v || '').toLowerCase().replace(/\s+/g, ' ');
+    var ap = null;
+    if (s0.indexOf('م') > -1 || /(^|[^a-z])pm/.test(s0) || s0.indexOf('p.m') > -1) ap = 'pm';
+    else if (s0.indexOf('ص') > -1 || /(^|[^a-z])am/.test(s0) || s0.indexOf('a.m') > -1) ap = 'am';
+    var d = s0.replace(/[^0-9:]/g, '');
+    var m = d.match(/^([0-9]{1,2}):([0-9]{2})$/);
+    if (!m) return null;
+    var h = +m[1], mi = +m[2];
+    if (mi > 59 || h > 23) return null;
+    if (ap === 'pm' && h < 12) h += 12;
+    if (ap === 'am' && h === 12) h = 0;
+    return ('0' + h).slice(-2) + ':' + ('0' + mi).slice(-2);
+  }
+  function hm12(ms) { return to12(hm24(ms)); }
   function lateMin(checkIn, day) { var req = hmMins(reqFor(day)); if (req === null) return null; var m = cairoMins(checkIn) - req; return m > 0 ? m : 0; }
   function staffOnly() { return profiles.filter(function (p) { return p.role === 'employee' && !p.disabled_at; }); }
   V.attend = function () {
     var mine = myCheckin();
     var today = cairoDay(Date.now()), reqToday = reqFor(today), lm = mine ? lateMin(mine.check_in, today) : null;
     var h = '<h1>' + T('attend') + '</h1><div class="card" style="text-align:center">' +
-      (reqToday ? '<div style="color:var(--ash)">' + L('Check-in time today · Cairo', 'ميعاد حضور النهاردة · القاهرة') + '</div><div dir="ltr" style="font:800 44px Archivo;margin:8px 0 16px">' + reqToday.slice(0, 5) + '</div>'
+      (reqToday ? '<div style="color:var(--ash)">' + L('Check-in time today · Cairo', 'ميعاد حضور النهاردة · القاهرة') + '</div><div style="font:800 44px Archivo;margin:8px 0 16px">' + to12(reqToday) + '</div>'
         : '<h2 style="margin-top:0">' + L('No check-in time set for today', 'ميعاد اليوم لسه متحددش') + '</h2><p class="sub">' + L('You can check in now. Lateness is counted only when a time is set.', 'تقدر تسجّل حضورك. مش هنحسب تأخير من غير ميعاد محدد.') + '</p>') +
       '<button class="btn ' + (isMgr() ? 'ghost' : 'big') + '" id="attbtn"' + (mine ? ' disabled' : '') + '>' + (mine ? L('Checked in', 'تم تسجيل الحضور') : T('att.checkin')) + '</button>' +
-      (mine ? '<div style="margin-top:12px;color:var(--ash)">' + L('You checked in at ', 'سجّلت حضورك الساعة ') + '<span dir="ltr">' + hm24(mine.check_in) + '</span>' + (lm === null ? '' : ' · <b style="color:' + (lm > 0 ? 'var(--red)' : 'var(--ash)') + '">' + (lm > 0 ? L(lm + ' min late', 'متأخر ' + lm + ' دقيقة') : L('On time', 'في الميعاد')) + '</b>') + '</div>' : '') + '</div>';
+      (mine ? '<div style="margin-top:12px;color:var(--ash)">' + L('You checked in at ', 'سجّلت حضورك الساعة ') + '<span>' + hm12(mine.check_in) + '</span>' + (lm === null ? '' : ' · <b style="color:' + (lm > 0 ? 'var(--red)' : 'var(--ash)') + '">' + (lm > 0 ? L(lm + ' min late', 'متأخر ' + lm + ' دقيقة') : L('On time', 'في الميعاد')) + '</b>') + '</div>' : '') + '</div>';
     if (isMgr()) {
       var days = []; for (var i = 0; i < 14; i++) days.push(cairoDay(Date.now() - i * 864e5));
       if (!attDay || days.indexOf(attDay) < 0) attDay = days[0];
+      if (!reqDay) reqDay = attDay;
       var staff = staffOnly(), rows = D.attendance.filter(function (r) { return cairoDay(r.check_in) === attDay; });
       var first = {}; rows.forEach(function (r) { if (!first[r.user_id] || r.check_in < first[r.user_id].check_in) first[r.user_id] = r; });
       var here = staff.filter(function (p) { return first[p.id]; }), away = staff.filter(function (p) { return !first[p.id]; });
       var pc = staff.length ? Math.round(here.length / staff.length * 100) : 0;
       h += '<h2>' + L('Roll call', 'كشف الحضور') + '</h2><select id="attd" style="margin-bottom:10px">' + days.map(function (d) { return '<option value="' + d + '"' + (d === attDay ? ' selected' : '') + '>' + I18N.date(d + 'T12:00:00') + '</option>'; }).join('') + '</select>' +
-        (isAdm() ? '<div class="card"><h2 style="margin-top:0">' + L('Check-in time for this day', 'ميعاد الحضور لليوم ده') + '</h2><p class="sub">' + I18N.date(attDay + 'T12:00:00') + ' · ' + L('Cairo time', 'توقيت القاهرة') + '</p><label class="fld"><span>' + L('Time · 24h', 'الميعاد · 24 ساعة') + '</span><input type="text" id="reqtime" inputmode="numeric" autocomplete="off" placeholder="10:00" dir="ltr" style="font:800 30px Archivo" value="' + (reqFor(attDay) ? reqFor(attDay).slice(0, 5) : '') + '"></label><button class="btn big" id="reqsave">' + L('Save time', 'حفظ الميعاد') + '</button><p class="sub" style="margin:12px 0 0">' + L('Changes are written to the activity log.', 'تغيير الميعاد بيتسجل في سجل النشاط.') + '</p></div>' : '') +
+        '<p class="sub" style="margin:0 0 10px">' + (reqFor(attDay) ? L('Required ', 'المطلوب ') + to12(reqFor(attDay)) : L('No time set for this day', 'مفيش ميعاد محدد لليوم ده')) + '</p>' +
+        (isAdm() ? '<div class="card"><h2 style="margin-top:0">' + L('Check-in time', 'ميعاد الحضور') + '</h2>' +
+          '<label class="fld"><span>' + L('Day', 'اليوم') + '</span><input type="date" id="reqday" dir="ltr" value="' + reqDay + '"></label>' +
+          '<p class="sub" style="margin:-6px 0 12px">' + I18N.date(reqDay + 'T12:00:00') + ' · ' + L('Cairo time', 'توقيت القاهرة') + '</p>' +
+          '<label class="fld"><span>' + L('Time', 'الميعاد') + '</span><input type="text" id="reqtime" inputmode="text" autocomplete="off" placeholder="' + L('e.g. 6:00 pm', 'مثال 6:00 م') + '" dir="ltr" style="font:800 30px Archivo" value="' + (reqFor(reqDay) ? to12(reqFor(reqDay)) : '') + '"></label>' +
+          '<button class="btn big" id="reqsave">' + L('Save time', 'حفظ الميعاد') + '</button>' +
+          '<p class="sub" style="margin:12px 0 0">' + L('Applies to the day above. Changes are written to the activity log.', 'الميعاد بيتطبق على اليوم اللي فوق. التغيير بيتسجل في سجل النشاط.') + '</p></div>' : '') +
         '<div class="card"><div class="row"><b>' + L('Attendance', 'نسبة الحضور') + '</b><span dir="ltr"><b>' + pc + '%</b> · ' + here.length + ' / ' + staff.length + '</span></div><div class="bar"><i style="width:' + pc + '%"></i></div></div>' +
-        '<h2>' + L('Attended', 'حضروا') + ' (' + here.length + ')</h2>' + (here.length ? here.map(function (p) { var l = lateMin(first[p.id].check_in, attDay); return '<div class="card row"><b>' + esc(p.name || p.email) + '</b>' + (l === null ? '' : pill(l > 0 ? 'urgent' : 'done', l > 0 ? L(l + ' min late', 'متأخر ' + l + ' دقيقة') : L('On time', 'في الميعاد'))) + '<span dir="ltr">' + hm24(first[p.id].check_in) + '</span></div>'; }).join('') : EMPTY()) +
+        '<h2>' + L('Attended', 'حضروا') + ' (' + here.length + ')</h2>' + (here.length ? here.map(function (p) { var l = lateMin(first[p.id].check_in, attDay); return '<div class="card row"><b>' + esc(p.name || p.email) + '</b>' + (l === null ? '' : pill(l > 0 ? 'urgent' : 'done', l > 0 ? L(l + ' min late', 'متأخر ' + l + ' دقيقة') : L('On time', 'في الميعاد'))) + '<span>' + hm12(first[p.id].check_in) + '</span></div>'; }).join('') : EMPTY()) +
         '<h2>' + L('Did not attend', 'ما حضروش') + ' (' + away.length + ')</h2>' + (away.length ? away.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)">-</span></div>'; }).join('') : EMPTY());
     } else {
       var my = D.attendance.filter(function (r) { return r.user_id === me.id; }).sort(function (a, b) { return b.check_in.localeCompare(a.check_in); }).slice(0, 40);
-      h += '<h2>' + T('att.hist') + '</h2>' + (my.length ? my.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + I18N.date(r.check_in) + '</div><div class="m"><span dir="ltr">' + hm24(r.check_in) + '</span>' + pill('done', T('att.in')) + '</div></div>'; }).join('') : EMPTY());
+      h += '<h2>' + T('att.hist') + '</h2>' + (my.length ? my.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + I18N.date(r.check_in) + '</div><div class="m"><span>' + hm12(r.check_in) + '</span>' + pill('done', T('att.in')) + '</div></div>'; }).join('') : EMPTY());
     }
     h += '<div style="height:190px"></div>';
     return h;
@@ -1112,18 +1140,17 @@
     else if (d.nref) { closeSheet(); goto(ORDER.indexOf(d.nref)); }
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
-  document.addEventListener('change', function (e) { if (e.target.id === 'attd') { attDay = e.target.value; render(0); return; } if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
+  document.addEventListener('change', function (e) { if (e.target.id === 'attd') { attDay = e.target.value; if (!reqDay) reqDay = attDay; render(0); return; } if (e.target.id === 'reqday') { reqDay = e.target.value || reqDay; render(0); return; } if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheetOpen) closeSheet(); });
   $('#stage').addEventListener('click', function (e) { var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(); if (e.target.closest('#reqsave')) return saveReqTime(); var pwb = e.target.closest('#mpw'); if (pwb) return pwSheet(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
 
   function saveReqTime() {
     var el = $('#reqtime'); if (!el) return;
-    var v = (el.value || '').trim().replace(/[^0-9:]/g, '');
-    var m = v.match(/^([0-9]{1,2}):([0-9]{2})$/);
-    if (!m || (+m[1]) > 23 || (+m[2]) > 59) { toast(L('Write the time as HH:MM, 24 hours.', 'اكتب الميعاد بالشكل HH:MM بنظام 24 ساعة.')); return; }
-    v = ('0' + m[1]).slice(-2) + ':' + m[2];
+    var v = from12(el.value || '');
+    if (!v) { toast(L('Write the time like 6:00 pm.', 'اكتب الميعاد زي 6:00 م.')); return; }
+    var day = reqDay || attDay;
     var b = $('#reqsave'); if (b) { b.disabled = true; }
-    Store.saveRequired(attDay, v).then(function () { return load(); }).then(function () {
+    Store.saveRequired(day, v).then(function () { return load(); }).then(function () {
       render(0); toast(T('saved'));
     }).catch(function (e) {
       if (b) { b.disabled = false; }
