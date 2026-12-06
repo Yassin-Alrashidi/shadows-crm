@@ -9,7 +9,7 @@
   var DIALORD = ['salary', 'expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients', 'materials'];
   function dset(i) { if (dial && i >= 0) dial.set(i); }
   function DI(oi) { return DIALORD.indexOf(ORDER[oi]); }
-  var me = null, profiles = [], D = { chat_messages: [], tasks: [], task_comments: [], attendance: [], notifications: [], decisions: [], task_ack: [], stars: [], broadcasts: [], leaves: [], resignations: [], clients: [], retainers: [], expenses: [], assets: [], client_members: [] };
+  var me = null, profiles = [], D = { chat_messages: [], tasks: [], task_comments: [], attendance: [], notifications: [], decisions: [], task_ack: [], stars: [], broadcasts: [], leaves: [], resignations: [], clients: [], retainers: [], expenses: [], assets: [], client_members: [], attendance_required: [] };
   var cur = 0, dial = null, scope = 'mine', filters = { act: 'all', tasks: 'all', leaves: 'all', clients: 'all', q: '', view: 'board' };
   var isMgr = function () { return me && (me.role === 'admin' || me.role === 'manager'); };
   var nameOf = function (id) { var p = profiles.filter(function (x) { return x.id === id; })[0]; return p ? p.name || p.email : '?'; };
@@ -278,7 +278,7 @@
   /* ---------- data ---------- */
   async function load() {
     profiles = await Store.profiles();
-    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'broadcast_acks', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages', 'account_requests', 'activity_log'];
+    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'broadcast_acks', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages', 'account_requests', 'activity_log', 'attendance_required'];
     var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'broadcast_acks' || n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials' || n === 'chat_messages' || n === 'account_requests' || n === 'activity_log') return []; throw e; }); }));
     names.forEach(function (n, i) { D[n] = res[i]; });
     autoStop();
@@ -364,10 +364,20 @@
   function cairoDay(ms) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
   function myCheckin() { var d = cairoDay(Date.now()); return D.attendance.filter(function (r) { return r.user_id === me.id && cairoDay(r.check_in) === d; })[0]; }
   var attDay = null;
+  function reqFor(day) { var r = (D.attendance_required || []).filter(function (x) { return x.day === day; })[0]; return r ? String(r.required_time) : null; }
+  function hmMins(t) { if (!t) return null; var p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
+  function cairoMins(ms) { try { var p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)).split(':'); return (+p[0]) * 60 + (+p[1]); } catch (e) { var d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); } }
+  function hm24(s) { try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(s)); } catch (e) { return hm(s); } }
+  function lateMin(checkIn, day) { var req = hmMins(reqFor(day)); if (req === null) return null; var m = cairoMins(checkIn) - req; return m > 0 ? m : 0; }
   function staffOnly() { return profiles.filter(function (p) { return p.role === 'employee' && !p.disabled_at; }); }
   V.attend = function () {
     var mine = myCheckin();
-    var h = '<h1>' + T('attend') + '</h1><div class="card" style="text-align:center"><div style="color:var(--ash);margin-bottom:6px">' + (mine ? L('Checked in today at ', 'سجّلت حضورك النهاردة الساعة ') + hm(mine.check_in) : T('att.out')) + '</div><button class="btn big" id="attbtn"' + (mine ? ' disabled' : '') + '>' + (mine ? L('Checked in', 'تم تسجيل الحضور') : T('att.checkin')) + '</button></div>';
+    var today = cairoDay(Date.now()), reqToday = reqFor(today), lm = mine ? lateMin(mine.check_in, today) : null;
+    var h = '<h1>' + T('attend') + '</h1><div class="card" style="text-align:center">' +
+      (reqToday ? '<div style="color:var(--ash)">' + L('Check-in time today · Cairo', 'ميعاد حضور النهاردة · القاهرة') + '</div><div dir="ltr" style="font:800 44px Archivo;margin:8px 0 16px">' + reqToday.slice(0, 5) + '</div>'
+        : '<h2 style="margin-top:0">' + L('No check-in time set for today', 'ميعاد اليوم لسه متحددش') + '</h2><p class="sub">' + L('You can check in now. Lateness is counted only when a time is set.', 'تقدر تسجّل حضورك. مش هنحسب تأخير من غير ميعاد محدد.') + '</p>') +
+      '<button class="btn ' + (isMgr() ? 'ghost' : 'big') + '" id="attbtn"' + (mine ? ' disabled' : '') + '>' + (mine ? L('Checked in', 'تم تسجيل الحضور') : T('att.checkin')) + '</button>' +
+      (mine ? '<div style="margin-top:12px;color:var(--ash)">' + L('You checked in at ', 'سجّلت حضورك الساعة ') + '<span dir="ltr">' + hm24(mine.check_in) + '</span>' + (lm === null ? '' : ' · <b style="color:' + (lm > 0 ? 'var(--red)' : 'var(--ash)') + '">' + (lm > 0 ? L(lm + ' min late', 'متأخر ' + lm + ' دقيقة') : L('On time', 'في الميعاد')) + '</b>') + '</div>' : '') + '</div>';
     if (isMgr()) {
       var days = []; for (var i = 0; i < 14; i++) days.push(cairoDay(Date.now() - i * 864e5));
       if (!attDay || days.indexOf(attDay) < 0) attDay = days[0];
@@ -376,13 +386,15 @@
       var here = staff.filter(function (p) { return first[p.id]; }), away = staff.filter(function (p) { return !first[p.id]; });
       var pc = staff.length ? Math.round(here.length / staff.length * 100) : 0;
       h += '<h2>' + L('Roll call', 'كشف الحضور') + '</h2><select id="attd" style="margin-bottom:10px">' + days.map(function (d) { return '<option value="' + d + '"' + (d === attDay ? ' selected' : '') + '>' + I18N.date(d + 'T12:00:00') + '</option>'; }).join('') + '</select>' +
+        (isAdm() ? '<div class="card"><h2 style="margin-top:0">' + L('Check-in time for this day', 'ميعاد الحضور لليوم ده') + '</h2><p class="sub">' + I18N.date(attDay + 'T12:00:00') + ' · ' + L('Cairo time', 'توقيت القاهرة') + '</p><label class="fld"><span>' + L('Time · 24h', 'الميعاد · 24 ساعة') + '</span><input type="text" id="reqtime" inputmode="numeric" autocomplete="off" placeholder="10:00" dir="ltr" style="font:800 30px Archivo" value="' + (reqFor(attDay) ? reqFor(attDay).slice(0, 5) : '') + '"></label><button class="btn big" id="reqsave">' + L('Save time', 'حفظ الميعاد') + '</button><p class="sub" style="margin:12px 0 0">' + L('Changes are written to the activity log.', 'تغيير الميعاد بيتسجل في سجل النشاط.') + '</p></div>' : '') +
         '<div class="card"><div class="row"><b>' + L('Attendance', 'نسبة الحضور') + '</b><span dir="ltr"><b>' + pc + '%</b> · ' + here.length + ' / ' + staff.length + '</span></div><div class="bar"><i style="width:' + pc + '%"></i></div></div>' +
-        '<h2>' + L('Attended', 'حضروا') + ' (' + here.length + ')</h2>' + (here.length ? here.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)" dir="ltr">' + hm(first[p.id].check_in) + '</span></div>'; }).join('') : EMPTY()) +
+        '<h2>' + L('Attended', 'حضروا') + ' (' + here.length + ')</h2>' + (here.length ? here.map(function (p) { var l = lateMin(first[p.id].check_in, attDay); return '<div class="card row"><b>' + esc(p.name || p.email) + '</b>' + (l === null ? '' : pill(l > 0 ? 'urgent' : 'done', l > 0 ? L(l + ' min late', 'متأخر ' + l + ' دقيقة') : L('On time', 'في الميعاد'))) + '<span dir="ltr">' + hm24(first[p.id].check_in) + '</span></div>'; }).join('') : EMPTY()) +
         '<h2>' + L('Did not attend', 'ما حضروش') + ' (' + away.length + ')</h2>' + (away.length ? away.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)">-</span></div>'; }).join('') : EMPTY());
     } else {
       var my = D.attendance.filter(function (r) { return r.user_id === me.id; }).sort(function (a, b) { return b.check_in.localeCompare(a.check_in); }).slice(0, 40);
-      h += '<h2>' + T('att.hist') + '</h2>' + (my.length ? my.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + I18N.date(r.check_in) + '</div><div class="m"><span dir="ltr">' + hm(r.check_in) + '</span>' + pill('done', T('att.in')) + '</div></div>'; }).join('') : EMPTY());
+      h += '<h2>' + T('att.hist') + '</h2>' + (my.length ? my.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + I18N.date(r.check_in) + '</div><div class="m"><span dir="ltr">' + hm24(r.check_in) + '</span>' + pill('done', T('att.in')) + '</div></div>'; }).join('') : EMPTY());
     }
+    h += '<div style="height:190px"></div>';
     return h;
   };
   V.leaves = function () {
@@ -1100,10 +1112,27 @@
     else if (d.nref) { closeSheet(); goto(ORDER.indexOf(d.nref)); }
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
-  document.addEventListener('change', function (e) { if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
+  document.addEventListener('change', function (e) { if (e.target.id === 'attd') { attDay = e.target.value; render(0); return; } if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheetOpen) closeSheet(); });
-  $('#stage').addEventListener('click', function (e) { var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(); var pwb = e.target.closest('#mpw'); if (pwb) return pwSheet(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
+  $('#stage').addEventListener('click', function (e) { var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(); if (e.target.closest('#reqsave')) return saveReqTime(); var pwb = e.target.closest('#mpw'); if (pwb) return pwSheet(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
 
+  function saveReqTime() {
+    var el = $('#reqtime'); if (!el) return;
+    var v = (el.value || '').trim().replace(/[^0-9:]/g, '');
+    var m = v.match(/^([0-9]{1,2}):([0-9]{2})$/);
+    if (!m || (+m[1]) > 23 || (+m[2]) > 59) { toast(L('Write the time as HH:MM, 24 hours.', 'اكتب الميعاد بالشكل HH:MM بنظام 24 ساعة.')); return; }
+    v = ('0' + m[1]).slice(-2) + ':' + m[2];
+    var row = (D.attendance_required || []).filter(function (x) { return x.day === attDay; })[0];
+    act(function () { return row ? Store.update('attendance_required', row.id, { required_time: v, set_by: me.id }) : Store.insert('attendance_required', { day: attDay, required_time: v, set_by: me.id }); }, 'saved');
+  }
+  function pushTokenNow() { try { return window.__shadowsPushToken || localStorage.getItem('shadows.pushToken') || ''; } catch (e) { return window.__shadowsPushToken || ''; } }
+  function syncPushToken(drop) {
+    try {
+      var t = pushTokenNow();
+      if (!t || !me || Store.mode !== 'live' || Store.inDemo()) return;
+      if (drop) Store.pushDrop(t); else Store.pushSave(t);
+    } catch (e) {}
+  }
   function toggleAttend() { if (myCheckin()) return; act(function () { return Store.insert('attendance', {}); }, 'att.hi'); }
   function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'materials') matForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
   function toggleLang() { I18N.set(I18N.lang === 'ar' ? 'en' : 'ar'); chrome(); if (me) { render(0); buildMenu(); dset(DI(cur)); } }
@@ -1112,6 +1141,8 @@
   $('#apptheme').onclick = function () { theme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); };
   window.__theme = theme; theme(document.documentElement.getAttribute('data-theme') || 'light');
   $('#applang').onclick = toggleLang; $('#authlang').onclick = toggleLang;
+
+  window.addEventListener('shadows-push-token', function () { syncPushToken(false); });
 
   /* ---------- auth ---------- */
   $('#authgo').textContent = T('auth.go.in');
@@ -1143,7 +1174,7 @@
       err.textContent = m === 'account_exists' ? T('auth.exists') : m === 'already_pending' ? T('auth.pending') : m === 'short_password' ? T('auth.short8') : T('auth.err'); }
     btn.disabled = false;
   };
-  async function logout() { document.body.classList.remove('intro'); Store.realtime.stop(); try { localStorage.removeItem('crm.entered'); } catch (e) {} await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; chrome(); }
+  async function logout() { syncPushToken(true); document.body.classList.remove('intro'); Store.realtime.stop(); try { localStorage.removeItem('crm.entered'); } catch (e) {} await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; chrome(); }
 
   /* ---------- first-open gate: notifications + microphone (it can never block the way in) ---------- */
   var gateDenied = {}, GATE_WAIT = 1200;
@@ -1226,7 +1257,7 @@
     if (Store.mode === 'live' && !gateDone) await gateRun();
     try { localStorage.setItem('crm.entered', '1'); } catch (e) {}
     $('#auth').hidden = true; $('#app').hidden = false; cur = 0; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = '';
-    me = Store.me() || me; await load(); me = (profiles.filter(function (p) { return p.id === me.id; })[0]) || me; chrome();
+    me = Store.me() || me; await load(); me = (profiles.filter(function (p) { return p.id === me.id; })[0]) || me; chrome(); syncPushToken(false);
     var items = DIALORD.map(function (id) { return { id: id, label: function () { return T(id); }, sub: function () { return id === 'home' ? '' : id === 'me' ? T('profile') : T('dial.tap'); } }; });
     if (!dial) dial = Dial({ el: $('#dial'), items: items, index: DI(0), onCommit: function (i, d) { var was = cur; cur = ORDER.indexOf(DIALORD[i]); openPanel(was === cur ? 'open' : d); }, onTap: function () { openPanel('open'); }, onDrag: dragFollow, onDragEnd: dragRelease });
     else dset(DI(0));

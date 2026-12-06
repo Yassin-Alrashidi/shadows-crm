@@ -8,7 +8,7 @@
   var realLS = window.localStorage, LS = realLS;
   /* in-memory stand-in for localStorage: the tryout demo never touches saved data or the real session */
   function memLS() { var d = {}; return { getItem: function (k) { return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null; }, setItem: function (k, v) { d[k] = String(v); }, removeItem: function (k) { delete d[k]; }, key: function (i) { return Object.keys(d)[i] || null; }, get length() { return Object.keys(d).length; } }; }
-  var TABLES = ['client_materials', 'chat_messages', 'tasks', 'task_comments', 'leaves', 'resignations', 'clients', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
+  var TABLES = ['client_materials', 'attendance_required', 'chat_messages', 'tasks', 'task_comments', 'leaves', 'resignations', 'clients', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
   var me = null; // current profile {id,email,name,role}
 
   function uid() { return (crypto.randomUUID ? crypto.randomUUID() : 'id' + Date.now() + Math.random().toString(16).slice(2)); }
@@ -222,7 +222,17 @@
     list: async function (t) { return api('/rest/v1/' + t + '?select=*&order=created_at.desc&limit=1000', {}); },
     insert: async function (t, row) { var j = await api('/rest/v1/' + t, { method: 'POST', body: row, headers: { Prefer: 'return=representation' } }); return j[0]; },
     update: async function (t, id, patch) { var j = await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } }); return j[0]; },
-    remove: async function (t, id) { await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'DELETE' }); }
+    remove: async function (t, id) { await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'DELETE' }); },
+    pushSave: async function (token) {
+      if (!live || !me || !token) return;
+      try {
+        await api('/rest/v1/device_tokens?on_conflict=token', { method: 'POST', body: { user_id: me.id, token: token, platform: 'android', updated_at: new Date().toISOString() }, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' } });
+      } catch (e) {}
+    },
+    pushDrop: async function (token) {
+      if (!live || !token) return;
+      try { await api('/rest/v1/device_tokens?token=eq.' + encodeURIComponent(token), { method: 'DELETE' }); } catch (e) {}
+    }
   };
 
 
@@ -317,6 +327,8 @@
       return demo.t(t).filter(function (r) { return r[col] === val; });
     },
     remove: async function (t, id) { if (live) return remote.remove(t, id); demo.saveT(t, demo.t(t).filter(function (x) { return x.id !== id; })); },
+    pushSave: function (token) { return live ? remote.pushSave(token) : Promise.resolve(); },
+    pushDrop: function (token) { return live ? remote.pushDrop(token) : Promise.resolve(); },
     requestAccount: async function (email, password, role) {
       if (!live) return;   // demo mode: nothing to request
       return api('/rest/v1/rpc/request_account', { method: 'POST', body: { p_email: email, p_password: password, p_role: role } });
