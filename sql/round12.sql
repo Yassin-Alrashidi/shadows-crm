@@ -46,6 +46,8 @@ alter table public.push_queue enable row level security;
 revoke all on public.push_queue from anon;
 revoke all on public.push_queue from authenticated;
 grant select on public.push_queue to authenticated;
+grant all on public.device_tokens to service_role;
+grant all on public.push_queue to service_role;
 drop policy if exists "pq admin read" on public.push_queue;
 create policy "pq admin read" on public.push_queue for select to authenticated using (public.is_admin());
 

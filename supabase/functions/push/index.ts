@@ -1,10 +1,9 @@
 // Shadows push worker. Drains public.push_queue and sends through FCM HTTP v1.
 // Secrets: FCM_SERVICE_ACCOUNT (the service-account JSON, as a string), PUSH_SECRET (shared header value).
-// With FCM_SERVICE_ACCOUNT empty the worker reports "skipped" and sends nothing, so it is safe to deploy now.
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-
-const SB_URL = Deno.env.get("SUPABASE_URL")!;
-const SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// With FCM_SERVICE_ACCOUNT empty the worker reports "skipped" and sends nothing.
+// No external libraries: the database is reached over PostgREST with the service role key.
+const SB_URL = Deno.env.get("SUPABASE_URL") || "";
+const SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const SA = Deno.env.get("FCM_SERVICE_ACCOUNT") || "";
 const SECRET = Deno.env.get("PUSH_SECRET") || "";
 const PROJECT_ID = "shadows-f5157";
@@ -12,7 +11,7 @@ const PROJECT_ID = "shadows-f5157";
 const b64u = (bytes: Uint8Array) =>
   btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-async function accessToken(sa: any): Promise<string> {
+async function accessToken(sa: Record<string, string>): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: "RS256", typ: "JWT" };
   const claims = {
@@ -42,7 +41,22 @@ async function accessToken(sa: any): Promise<string> {
   });
   const j = await res.json();
   if (!j.access_token) throw new Error("oauth " + res.status + " " + JSON.stringify(j).slice(0, 200));
-  return j.access_token;
+  return j.access_token as string;
+}
+
+async function db(path: string, init: RequestInit = {}) {
+  const r = await fetch(SB_URL + "/rest/v1/" + path, {
+    ...init,
+    headers: {
+      apikey: SRK,
+      authorization: "Bearer " + SRK,
+      "content-type": "application/json",
+      ...(init.headers || {}),
+    },
+  });
+  const t = await r.text();
+  if (!r.ok) throw new Error("db " + r.status + " " + t.slice(0, 200));
+  return t ? JSON.parse(t) : null;
 }
 
 async function send(token: string, title: string, body: string, link: string | null, bearer: string) {
@@ -65,44 +79,53 @@ async function send(token: string, title: string, body: string, link: string | n
 
 Deno.serve(async (req) => {
   if (SECRET && req.headers.get("x-push-secret") !== SECRET) {
-    return new Response(JSON.stringify({ error: "forbidden" }), { status: 403 });
+    return Response.json({ error: "forbidden" }, { status: 403 });
   }
   if (!SA) return Response.json({ skipped: "no_credential" });
 
-  let sa: any;
+  let sa: Record<string, string>;
   try { sa = JSON.parse(SA); } catch { return Response.json({ skipped: "bad_credential" }); }
 
-  const db = createClient(SB_URL, SRK, { auth: { persistSession: false } });
   const body = await req.json().catch(() => ({}));
 
-  // direct single-token send, for proving the path with one real push
   if (body && body.token) {
-    const bearer = await accessToken(sa);
+    let bearer: string;
+    try { bearer = await accessToken(sa); } catch (e) {
+      return Response.json({ sent: 0, error: String((e as Error).message) });
+    }
     try {
-      const out = await send(body.token, body.title || "Shadows", body.body || "اختبار", body.link || null, bearer);
+      const out = await send(body.token, body.title || "Shadows", body.body || "", body.link || null, bearer);
       return Response.json({ sent: 1, fcm: out.slice(0, 200) });
     } catch (e) {
-      return Response.json({ sent: 0, error: String((e as Error).message) }, { status: 200 });
+      return Response.json({ sent: 0, error: String((e as Error).message) });
     }
   }
 
-  const { data: rows, error } = await db
-    .from("push_queue").select("id,user_id,title,body,link")
-    .eq("status", "queued").order("created_at").limit(50);
-  if (error) return Response.json({ error: error.message }, { status: 500 });
+  let rows: Array<{ id: string; user_id: string; title: string; body: string; link: string | null }>;
+  try {
+    rows = await db("push_queue?status=eq.queued&order=created_at.asc&limit=50&select=id,user_id,title,body,link");
+  } catch (e) {
+    return Response.json({ error: String((e as Error).message) }, { status: 500 });
+  }
   if (!rows || !rows.length) return Response.json({ queued: 0 });
 
   let bearer: string;
   try { bearer = await accessToken(sa); } catch (e) {
-    await db.from("push_queue").update({ status: "failed", error: String((e as Error).message).slice(0, 300) }).in("id", rows.map((r) => r.id));
-    return Response.json({ error: String((e as Error).message) }, { status: 500 });
+    const msg = String((e as Error).message).slice(0, 300);
+    await db("push_queue?id=in.(" + rows.map((r) => r.id).join(",") + ")", {
+      method: "PATCH", body: JSON.stringify({ status: "failed", error: msg }),
+    }).catch(() => {});
+    return Response.json({ error: msg }, { status: 500 });
   }
 
   let sent = 0, failed = 0, noDevice = 0;
   for (const row of rows) {
-    const { data: devs } = await db.from("device_tokens").select("token").eq("user_id", row.user_id);
-    if (!devs || !devs.length) {
-      await db.from("push_queue").update({ status: "no_device" }).eq("id", row.id);
+    let devs: Array<{ token: string }> = [];
+    try {
+      devs = await db("device_tokens?user_id=eq." + row.user_id + "&select=token") || [];
+    } catch (_e) { devs = []; }
+    if (!devs.length) {
+      await db("push_queue?id=eq." + row.id, { method: "PATCH", body: JSON.stringify({ status: "no_device" }) }).catch(() => {});
       noDevice++; continue;
     }
     let ok = false, lastErr = "";
@@ -110,12 +133,15 @@ Deno.serve(async (req) => {
       try { await send(d.token, row.title, row.body, row.link, bearer); ok = true; }
       catch (e) {
         lastErr = String((e as Error).message).slice(0, 300);
-        if (/UNREGISTERED|INVALID_ARGUMENT/.test(lastErr)) await db.from("device_tokens").delete().eq("token", d.token);
+        if (/UNREGISTERED|INVALID_ARGUMENT/.test(lastErr)) {
+          await db("device_tokens?token=eq." + encodeURIComponent(d.token), { method: "DELETE" }).catch(() => {});
+        }
       }
     }
-    await db.from("push_queue")
-      .update({ status: ok ? "sent" : "failed", sent_at: ok ? new Date().toISOString() : null, error: ok ? null : lastErr })
-      .eq("id", row.id);
+    await db("push_queue?id=eq." + row.id, {
+      method: "PATCH",
+      body: JSON.stringify({ status: ok ? "sent" : "failed", sent_at: ok ? new Date().toISOString() : null, error: ok ? null : lastErr }),
+    }).catch(() => {});
     ok ? sent++ : failed++;
   }
   return Response.json({ queued: rows.length, sent, failed, noDevice });
