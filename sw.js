@@ -1,5 +1,5 @@
-var C='shadows-crm-v131';
-var A=['./','index.html','css/app.css?v=131','css/light.css?v=131','css/polish.css?v=131','js/config.js?v=131','js/i18n.js?v=131','js/store.js?v=131','js/dial.js?v=131','js/fx.js?v=131','js/app.js?v=131','assets/pin.webp?v=131','assets/owl-head.webp','assets/owl-wings.webp','assets/owl-plate.webp','assets/wordmark.webp','assets/icon-192.png','assets/icon-512.png','assets/icon-maskable-512.png','assets/apple-touch-icon.png','assets/eye.webp','manifest.webmanifest','join.html','results.html'];
+var C='shadows-crm-v132';
+var A=['./','index.html','css/app.css?v=132','css/light.css?v=132','css/polish.css?v=132','js/config.js?v=132','js/i18n.js?v=132','js/store.js?v=132','js/dial.js?v=132','js/fx.js?v=132','js/app.js?v=132','assets/pin.webp?v=132','assets/owl-head.webp','assets/owl-wings.webp','assets/owl-plate.webp','assets/wordmark.webp','assets/icon-192.png','assets/icon-512.png','assets/icon-maskable-512.png','assets/apple-touch-icon.png','assets/eye.webp','manifest.webmanifest','join.html','results.html'];
 self.addEventListener('install',function(e){e.waitUntil(caches.open(C).then(function(c){return c.addAll(A)}).then(function(){return self.skipWaiting()}))});
 /* activate never reloads the page. It cleans old caches, takes control, and tells the open
    windows which build it holds; the page decides whether that is a real change and reloads

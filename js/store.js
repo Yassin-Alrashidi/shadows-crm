@@ -156,7 +156,7 @@
       jset('crm.session', boss.id); me = pub(boss); return me;
     }
   };
-  function pub(u) { return { id: u.id, email: u.email, name: u.name, role: u.role, team: u.team || '' }; }
+  function pub(u) { return { id: u.id, email: u.email, name: u.name, role: u.role, team: u.team || '', job_title: u.job_title || null, disabled_at: u.disabled_at || null }; }
 
   /* ---------------- LIVE engine (Supabase REST) ---------------- */
   var base = (CFG.supabaseUrl || '').replace(/\/+$/, '');
@@ -218,12 +218,15 @@
       me = rows[0] ? { id: rows[0].id, email: rows[0].email, name: rows[0].name, role: rows[0].role, team: rows[0].team || '' } : { id: u.id, email: u.email, name: u.email, role: 'employee' };
       return me;
     },
-    profiles: async function () { return api('/rest/v1/profiles?select=id,email,name,role,team,disabled_at&order=created_at.asc', {}); },
+    profiles: async function () { return api('/rest/v1/profiles?select=id,email,name,job_title,role,team,disabled_at&order=created_at.asc', {}); },
     list: async function (t) { return api('/rest/v1/' + t + '?select=*&order=created_at.desc&limit=1000', {}); },
     insert: async function (t, row) { var j = await api('/rest/v1/' + t, { method: 'POST', body: row, headers: { Prefer: 'return=representation' } }); return j[0]; },
     noteSave: async function (rows) { await api('/rest/v1/notifications', { method: 'POST', body: rows, headers: { Prefer: 'return=minimal' } }); },
     update: async function (t, id, patch) { var j = await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } }); return j[0]; },
-    remove: async function (t, id) { await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'DELETE' }); },
+    remove: async function (t, id) { var j = await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'DELETE', headers: { Prefer: 'return=representation' } }); if (Array.isArray(j) && !j.length) { var e = new Error('nodelete'); e.status = 403; throw e; } },
+    markAllPresent: async function (ids, at) { return api('/rest/v1/rpc/mark_all_present', { method: 'POST', body: { p_ids: ids, p_at: at } }); },
+    clearPage: async function (kind) { return api('/rest/v1/rpc/clear_page', { method: 'POST', body: { p_page: kind } }); },
+    clearAvailable: async function () { try { await api('/rest/v1/rpc/clear_page', { method: 'POST', body: { p_page: 'probe' } }); return true; } catch (e) { return e.status !== 404; } },
     saveRequired: async function (day, time, uid) {
       return api('/rest/v1/attendance_required?on_conflict=day', { method: 'POST', body: { day: day, required_time: time, set_by: uid }, headers: { Prefer: 'resolution=merge-duplicates,return=representation' } });
     },
@@ -323,7 +326,7 @@
     },
     insert: async function (t, row) {
       row = Object.assign({}, row);
-      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'chat_messages', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll', 'attendance_required'].indexOf(t) < 0) row.user_id = me.id;
+      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'chat_messages', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll', 'attendance_required', 'teams', 'staff_notes'].indexOf(t) < 0) row.user_id = me.id;
       if (live) return remote.insert(t, row);
       row.id = uid(); row.created_at = now(); if (t === 'tasks') row.updated_at = row.created_at; if (t === 'attendance') { row.check_in = row.created_at; row.check_out = null; }
       var rows = demo.t(t); rows.push(row); demo.saveT(t, rows); return row;
@@ -331,11 +334,23 @@
     update: async function (t, id, patch) {
       patch = Object.assign({}, patch); if (t === 'tasks') patch.updated_at = now();
       if (live) return remote.update(t, id, patch);
+      if (t === 'profiles') { var us = demo.users(); us.forEach(function (x) { if (x.id === id) Object.assign(x, patch); }); demo.saveUsers(us); return patch; }
       var rows = demo.t(t), r = rows.filter(function (x) { return x.id === id; })[0]; if (r) Object.assign(r, patch); demo.saveT(t, rows); return r;
     },
     where: async function (t, col, val) {
       if (live) return api('/rest/v1/' + t + '?select=*&' + col + '=eq.' + encodeURIComponent(val) + '&order=created_at.asc', {});
       return demo.t(t).filter(function (r) { return r[col] === val; });
+    },
+    clearAvailable: async function () { return live ? remote.clearAvailable() : true; },
+    markAllPresent: async function (ids, at) {
+      if (live) return remote.markAllPresent(ids, at);
+      var n = 0, rows = demo.t('attendance');
+      ids.forEach(function (u) { if (!rows.some(function (r) { return r.user_id === u && String(r.check_in).slice(0, 10) === String(at).slice(0, 10); })) { rows.push({ id: uid(), user_id: u, check_in: at, check_out: null, created_at: at }); n++; } });
+      demo.saveT('attendance', rows); return n;
+    },
+    clearPage: async function (kind) {
+      if (live) return remote.clearPage(kind);
+      var tb = { tasks: 'tasks', broadcasts: 'broadcasts', stars: 'stars', notifications: 'notifications', attendance: 'attendance' }[kind], all = demo.t(tb), keep = kind === 'notifications' ? all.filter(function (x) { return me && x.user_id !== me.id; }) : []; demo.saveT(tb, keep); return all.length - keep.length;
     },
     remove: async function (t, id) { if (live) return remote.remove(t, id); demo.saveT(t, demo.t(t).filter(function (x) { return x.id !== id; })); },
     saveRequired: function (day, time) {
@@ -359,7 +374,7 @@
       return api('/rest/v1/rpc/decide_account', { method: 'POST', body: { p_id: id, p_approve: approve } });
     },
     setDisabled: async function (id, disabled) {
-      if (!live) return;
+      if (!live) { var us2 = demo.users(); us2.forEach(function (x) { if (x.id === id) x.disabled_at = disabled ? new Date().toISOString() : null; }); demo.saveUsers(us2); return; }
       return api('/rest/v1/rpc/set_user_disabled', { method: 'POST', body: { p_user: id, p_disable: disabled } });
     },
     setRole: async function (id, role) {
