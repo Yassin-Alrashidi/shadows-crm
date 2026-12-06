@@ -1135,19 +1135,41 @@
   };
   async function logout() { document.body.classList.remove('intro'); Store.realtime.stop(); await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; chrome(); }
 
-  /* ---------- first-open gate: notifications + microphone must be allowed before entering ---------- */
-  var gateDenied = {};
-  function gNotif() { if (/; wv\)/.test(navigator.userAgent) || !('Notification' in window)) return 'unsupported'; return Notification.permission === 'default' ? 'default' : Notification.permission; }
+  /* ---------- first-open gate: notifications + microphone (it can never block the way in) ---------- */
+  var gateDenied = {}, GATE_WAIT = 1200;
+  function gRace(p, ms, fb) {
+    return new Promise(function (res) {
+      var done = false, fin = function (v) { if (!done) { done = true; res(v); } };
+      setTimeout(function () { fin(fb); }, ms);
+      try { Promise.resolve(p).then(fin, function () { fin(fb); }); } catch (e) { fin(fb); }
+    });
+  }
+  function gNotif() {
+    try {
+      if (window.Android && window.Android.theme) return 'unsupported';
+      if (!('Notification' in window) || /; wv\)/.test(navigator.userAgent)) return 'unsupported';
+      var p = Notification.permission;
+      return p === 'granted' ? 'granted' : p === 'denied' ? 'denied' : 'default';
+    } catch (e) { return 'unsupported'; }
+  }
+  function gMicLocal() { try { return localStorage.getItem('crm.mic') === '1' ? 'granted' : (gateDenied.m ? 'denied' : 'default'); } catch (e) { return 'default'; } }
   function gMic() {
-    if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return Promise.resolve('unsupported');
-    var fb = function () { return gateDenied.m ? 'denied' : (function () { try { return localStorage.getItem('crm.mic') === '1' ? 'granted' : 'default'; } catch (e) { return 'default'; } })(); };
-    if (navigator.permissions && navigator.permissions.query) return navigator.permissions.query({ name: 'microphone' }).then(function (p) { return p.state === 'prompt' ? 'default' : p.state; }).catch(fb);
-    return Promise.resolve(fb());
+    try { if (!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) return Promise.resolve('unsupported'); } catch (e) { return Promise.resolve('unsupported'); }
+    var fb = gMicLocal();
+    try {
+      if (navigator.permissions && navigator.permissions.query) {
+        var q = navigator.permissions.query({ name: 'microphone' }).then(function (p) { return !p || !p.state ? fb : p.state === 'prompt' ? fb : p.state; });
+        return gRace(q, GATE_WAIT, fb);
+      }
+    } catch (e) {}
+    return Promise.resolve(fb);
   }
   var gOk = function (s) { return s === 'granted' || s === 'unsupported'; };
   function gateRun() {
     return new Promise(function (resolve) {
       var box = document.createElement('div'); box.id = 'gate'; document.body.appendChild(box);
+      var done = false;
+      function finish() { if (done) return; done = true; try { box.remove(); } catch (e) {} document.removeEventListener('visibilitychange', paint); window.removeEventListener('focus', paint); try { localStorage.setItem('crm.gate', '1'); } catch (e) {} resolve(true); }
       function how(kind) { return I18N.lang === 'ar' ? 'متقفّل من المتصفح. دوس على القفل جنب العنوان، افتح الأذونات، خلّي ' + (kind === 'n' ? 'الإشعارات' : 'المايك') + ' "سماح"، وبعدين دوس "اتأكد تاني". لو بتستخدم التطبيق: إعدادات الموبايل > التطبيقات > Shadows > الأذونات.' : 'Blocked in your browser. Tap the lock icon next to the address bar, open Permissions, set ' + (kind === 'n' ? 'Notifications' : 'Microphone') + ' to Allow, then tap Check again. In the app: phone Settings > Apps > Shadows > Permissions.'; }
       function row(kind, st) {
         var t = kind === 'n' ? L('Notifications', 'الإشعارات') : L('Microphone', 'المايك'), why = kind === 'n' ? L('So you hear about tasks, decisions and team messages.', 'عشان توصلك المهام والقرارات ورسايل الفريق.') : L('Only when you press record, for voice notes.', 'بس لما تدوس تسجيل، للملاحظات الصوتية.');
@@ -1156,26 +1178,41 @@
         return '<div class="grow' + (gOk(st) ? ' done' : '') + '"><div class="gt"><b>' + t + '</b><span>' + why + '</span></div>' + right + '</div>' + note;
       }
       async function paint() {
-        var n = gNotif(), m = await gMic();
-        if (gOk(n) && gOk(m)) { box.remove(); document.removeEventListener('visibilitychange', paint); window.removeEventListener('focus', paint); resolve(true); return; }
-        var blocked = n === 'denied' || m === 'denied';
-        box.innerHTML = '<div class="gbox"><h1>' + L('Two quick things', 'حاجتين سريعين') + '</h1><p class="sub">' + L('Allow both to continue. It takes ten seconds.', 'اسمح بالاتنين عشان تكمّل. بياخد عشر ثواني.') + '</p>' + row('n', n) + row('m', m) +
-          '<p class="gdnd">' + L('Tip: on Android you can also let Shadows through Do Not Disturb in Settings > Notifications > Do Not Disturb > Apps.', 'نصيحة: على أندرويد تقدر كمان تسمح لـ Shadows تعدّي وضع عدم الإزعاج من الإعدادات > الإشعارات > عدم الإزعاج > التطبيقات.') + '</p>' +
-          (blocked ? '<button class="btn" data-gbtn="re">' + L('Check again', 'اتأكد تاني') + '</button>' : '') + '</div>';
+        if (done) return;
+        try {
+          var n = gNotif(), m = await gMic();
+          if (done) return;
+          if (gOk(n) && gOk(m)) { finish(); return; }
+          var blocked = n === 'denied' || m === 'denied';
+          box.innerHTML = '<div class="gbox"><h1>' + L('Two quick things', 'حاجتين سريعين') + '</h1><p class="sub">' + L('Allow both to get the most out of Shadows. You can carry on without them.', 'اسمح بالاتنين عشان تاخد أكتر من Shadows. وتقدر تكمّل من غيرهم.') + '</p>' + row('n', n) + row('m', m) +
+            '<p class="gdnd">' + L('Tip: on Android you can also let Shadows through Do Not Disturb in Settings > Notifications > Do Not Disturb > Apps.', 'نصيحة: على أندرويد تقدر كمان تسمح لـ Shadows تعدّي وضع عدم الإزعاج من الإعدادات > الإشعارات > عدم الإزعاج > التطبيقات.') + '</p>' +
+            '<button class="btn big" data-gbtn="go" style="width:100%">' + L('Continue', 'كمّل') + '</button>' +
+            (blocked ? '<button class="btn ghost" data-gbtn="re" style="width:100%;margin-top:10px">' + L('Check again', 'اتأكد تاني') + '</button>' : '') + '</div>';
+        } catch (e) { finish(); }
       }
       box.addEventListener('click', async function (e) {
-        var b = e.target.closest('[data-gbtn]'); if (!b) return; var k = b.dataset.gbtn;
-        if (k === 'n') { try { var r = Notification.requestPermission(); if (r && r.then) await r; } catch (x) {} }
-        else if (k === 'm') { try { var st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach(function (t) { t.stop(); }); gateDenied.m = false; try { localStorage.setItem('crm.mic', '1'); } catch (x) {} } catch (x) { if (x && (x.name === 'NotAllowedError' || x.name === 'SecurityError')) gateDenied.m = true; else if (x && x.name === 'NotFoundError') { gateDenied.m = false; } } }
+        var b = e.target.closest('[data-gbtn]'); if (!b || done) return; var k = b.dataset.gbtn;
+        if (k === 'go') { finish(); return; }
+        if (k === 're') { paint(); return; }
+        b.disabled = true;
+        if (k === 'n') { try { var r = Notification.requestPermission(); if (r && r.then) await gRace(r, 5000, 'default'); } catch (x) {} }
+        else if (k === 'm') {
+          try {
+            var st = await gRace(navigator.mediaDevices.getUserMedia({ audio: true }), 8000, null);
+            if (st && st.getTracks) { st.getTracks().forEach(function (t) { t.stop(); }); gateDenied.m = false; try { localStorage.setItem('crm.mic', '1'); } catch (x) {} }
+          } catch (x) { if (x && (x.name === 'NotAllowedError' || x.name === 'SecurityError')) gateDenied.m = true; else if (x && x.name === 'NotFoundError') { gateDenied.m = false; try { localStorage.setItem('crm.mic', '1'); } catch (y) {} } }
+        }
         paint();
       });
       document.addEventListener('visibilitychange', paint); window.addEventListener('focus', paint);
       paint();
+      setTimeout(paint, 2500);
     });
   }
   document.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target && e.target.id === 'chin') { e.preventDefault(); chatSend(); } });
   async function enter() {
-    if (Store.mode === 'live') await gateRun();
+    var gateDone = false; try { gateDone = localStorage.getItem('crm.gate') === '1'; } catch (e) {}
+    if (Store.mode === 'live' && !gateDone) await gateRun();
     try { localStorage.setItem('crm.entered', '1'); } catch (e) {}
     $('#auth').hidden = true; $('#app').hidden = false; cur = 0; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = '';
     me = Store.me() || me; await load(); me = (profiles.filter(function (p) { return p.id === me.id; })[0]) || me; chrome();
@@ -1219,7 +1256,8 @@
     if (!chosen) { try { await Store.signOut(); } catch (e) {} me = null; }
     else { try { me = await Store.session(); } catch (e) { me = null; } }
     $('#boot').style.transition = 'opacity .4s'; 
-    if (me) await enter(); else { $('#auth').hidden = false; }
+    setTimeout(function () { var b = $('#boot'); if (b) { b.style.opacity = 0; setTimeout(function () { try { b.remove(); } catch (e) {} }, 450); } }, 8000);
+    if (me) { try { await enter(); } catch (e) { $('#auth').hidden = false; } } else { $('#auth').hidden = false; }
     $('#boot').style.opacity = 0; setTimeout(function () { $('#boot').remove(); }, 450);
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(function () {});
   })();
