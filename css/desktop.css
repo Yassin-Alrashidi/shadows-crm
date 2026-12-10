@@ -1,0 +1,92 @@
+/* Shadows CRM - desktop layer (v133).
+   Everything here lives inside one wide-screen media query. Below 1000px the phone app is
+   untouched: no rule in this file applies, and the rail is never built. */
+
+#side{display:none}
+
+@media (min-width:1000px){
+
+  /* ---- shell: the lens wheel becomes a left rail ---- */
+  html body .dialwrap,html body.inpanel .dialwrap,html body #dialcap,html body #cands,html body #dialhint,html body #burger{display:none!important}
+
+  #side{
+    display:flex;flex-direction:column;position:fixed;top:0;bottom:0;left:0;width:252px;z-index:45;
+    padding:16px 12px 12px;gap:4px;
+    background:linear-gradient(180deg,rgba(225,24,39,.09),rgba(225,24,39,0) 34%),var(--bg);
+    border-inline-end:1px solid var(--ln);
+  }
+  html[data-theme=dark] #side{background:linear-gradient(180deg,rgba(225,24,39,.16),rgba(225,24,39,0) 38%),#0B0B0D}
+
+  #side .sbrand{display:flex;flex-direction:column;gap:4px;padding:2px 10px 14px;border-bottom:1px solid var(--ln);margin-bottom:10px}
+  #side .sbrand img{height:19px;width:auto;align-self:flex-start;opacity:.95}
+  #side .sbrand small{font-family:'Chakra Petch',Archivo,sans-serif;font-size:9px;letter-spacing:.26em;color:rgba(225,24,39,.9)}
+
+  #side .snav{flex:1;display:flex;flex-direction:column;gap:2px;overflow-y:auto;overflow-x:hidden;padding:2px 0}
+  #side .snav::-webkit-scrollbar{width:0;height:0}
+  #side .sn{
+    position:relative;display:flex;align-items:center;gap:11px;width:100%;padding:9px 12px;border-radius:11px;
+    color:var(--mut);font:600 14.5px 'Cairo','Archivo',system-ui,sans-serif;text-align:start;
+    transition:background .12s,color .12s;
+  }
+  html[lang=en] #side .sn{font-family:'Archivo','Cairo',sans-serif;letter-spacing:.01em}
+  #side .sn svg{flex:none;opacity:.85}
+  #side .sn:hover{background:rgba(127,127,140,.10);color:var(--fg)}
+  #side .sn.on{background:rgba(225,24,39,.12);color:var(--red);font-weight:800}
+  #side .sn.on svg{opacity:1}
+  #side .sn.on:before{content:"";position:absolute;inset-inline-start:0;top:9px;bottom:9px;width:3px;border-radius:3px;background:var(--red)}
+
+  #side .sfoot{display:flex;align-items:center;gap:6px;padding:10px 4px 0;border-top:1px solid var(--ln);margin-top:6px}
+  #side .sbtn{position:relative;width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--mut);border:1px solid var(--ln);background:transparent}
+  #side .sbtn:hover{color:var(--fg);background:rgba(127,127,140,.12)}
+  #side .sbtn em{position:absolute;top:-5px;inset-inline-end:-5px;min-width:16px;height:16px;border-radius:8px;background:var(--red);color:#fff;font:800 10px/16px 'Cairo',sans-serif;text-align:center;padding:0 4px;font-style:normal}
+  #side .sver{margin-inline-start:auto;font:600 10.5px Archivo,sans-serif;opacity:.38;direction:ltr;padding-inline-end:4px}
+
+  /* ---- content: full width, centred, calm ---- */
+  html body .panel{
+    left:252px!important;right:0!important;top:0!important;bottom:0!important;
+    max-width:1200px!important;margin-inline:auto!important;
+    padding:34px 44px 64px!important;border-radius:0!important;
+  }
+  html body .panel h1{font-size:38px!important;margin-bottom:10px!important}
+  html body .panel .sub{max-width:760px}
+
+  /* dashboard tiles: four across, no full-width first tile */
+  html body .panel .grid{grid-template-columns:repeat(4,1fr)!important;gap:14px!important}
+  html body .panel .grid .kpi:first-child{grid-column:auto!important}
+  html body .panel .grid .kpi b{font-size:40px}
+
+  /* tasks: the sticky notes spread into columns */
+  html body .panel .board{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(236px,1fr))!important;gap:18px 16px!important;align-items:start}
+  html body .panel .board .note{margin:0!important;height:100%}
+
+  /* card lists (clients, leaves, expenses, assets, resignations, employees) */
+  html body .panel .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-bottom:10px;align-items:start}
+  html body .panel .dclients{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
+  html body .panel .dgrid>.item{margin:0!important;height:100%}
+
+  /* the bottom sheet becomes a side panel that slides in from the right */
+  html body #sheet{
+    position:fixed!important;top:0!important;bottom:0!important;left:auto!important;right:0!important;
+    width:min(560px,46vw)!important;max-width:none!important;max-height:none!important;height:100vh!important;
+    border-radius:0!important;border-inline-start:1px solid var(--ln)!important;
+    padding:26px 28px 48px!important;transform:translateX(105%)!important;
+    box-shadow:-40px 0 70px -40px rgba(0,0,0,.5)!important;
+  }
+  html body #sheet.on{transform:translateX(0)!important}
+  html body #sheet .grab{
+    display:block!important;position:fixed!important;top:16px!important;inset-inline-end:18px!important;
+    width:34px!important;height:34px!important;border-radius:50%!important;margin:0!important;
+    background:rgba(127,127,140,.14)!important;color:var(--fg)!important;
+    font:400 22px/34px system-ui,sans-serif!important;text-align:center!important;cursor:pointer;z-index:52;
+  }
+  html body #sheet .grab:hover{background:rgba(225,24,39,.16)!important;color:var(--red)!important}
+  html body #sheetbg{background:rgba(10,10,12,.42)!important}
+
+  /* quick actions: bottom-right of the content area, out of the page's way */
+  html body #addb{right:36px!important;left:auto!important;top:auto!important;bottom:28px!important;width:56px!important;height:56px!important}
+  html body #chatfab{right:36px!important;left:auto!important;top:auto!important;bottom:98px!important;width:54px!important;height:54px!important}
+  html body #searchfab{right:36px!important;left:auto!important;top:auto!important;bottom:166px!important;width:54px!important;height:54px!important}
+
+  html body #toast{top:22px}
+  .authcard{max-width:420px}
+}

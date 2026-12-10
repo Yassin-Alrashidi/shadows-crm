@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '132';
+  var BUILD = '133';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'chat', 'expenses', 'salary', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
@@ -866,6 +866,7 @@ V.attend = function () {
         a2.onfinish = function () { p.style.zIndex = ''; old.remove(); };
       } else old.remove();
     } else if (dir === 'open' && p.animate) p.animate([{ transform: 'scale(.94)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.2,.9,.3,1)' });
+    try { document.dispatchEvent(new CustomEvent('crm:render')); } catch (e) {}
   }
   /* live drag: the page under the lens leans with the finger while the wheel turns */
   function dragFollow(f) {
@@ -888,6 +889,13 @@ V.attend = function () {
     if (!inPanel) { cur = i; openPanel('open'); dset(DI(i)); return; }
     if (i === cur) return; var d = dir || (DI(i) > DI(cur) ? 1 : -1); cur = i; render(d); dset(DI(i));
   }
+  /* v133: the desktop rail in js/desktop.js drives the same pages as the lens wheel */
+  window.CRM_DESKTOP_API = {
+    order: function () { return ORDER.slice(); },
+    cur: function () { return cur; },
+    label: function (id) { try { return T(id); } catch (e) { return id; } },
+    go: function (i) { goto(i); }
+  };
 
   /* ---------- intro: poster owl, tap to move in until the eye becomes the lens ---------- */
   var AD = '0123456789', intro = { step: 4, N: 4 }, OW = 2064, FACE = [1032, 400], EYE = [959, 519], EYERING = 193;
