@@ -1045,7 +1045,7 @@ V.attend = function () {
     if (!team.length) { toast(L('No one on the team yet.', 'مفيش حد في الفريق لسه.')); return; }
     openSheet('<h2>' + L('Manual points', 'تعديل يدوي') + '</h2><p class="sub">' + L('Give or take points from one person. The reason is required and stays in their history.', 'زوّد أو خصم نقاط من حد. السبب إلزامي وبيفضل في سجله.') + '</p>' +
       '<label class="fld"><span>' + L('Who', 'مين') + '</span><select id="pmu">' + team.map(function (p) { return '<option value="' + p.id + '">' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="fld"><span>' + L('Points', 'النقاط') + '</span><input id="pmp" type="number" inputmode="numeric" dir="ltr" placeholder="' + L('10 or -5', '10 أو -5') + '"></label>' +
+      '<label class="fld"><span>' + L('Points', 'النقاط') + '</span><input id="pmp" type="number" inputmode="numeric" dir="ltr" placeholder="' + L('10 or -5', '10 / -5') + '"></label>' +
       '<label class="fld"><span>' + L('Reason (required)', 'السبب (إلزامي)') + '</span><textarea id="pmr" maxlength="300" placeholder="' + L('What it was for', 'اتحسبت على إيه') + '"></textarea></label>' +
       '<p class="sub" style="margin:-6px 0 12px">' + L('It counts in ', 'بتتحسب في ') + monthLabel(ptsMonth) + '</p>' +
       '<p class="err" id="ferr"></p><button class="btn big" id="ok">' + T('save') + '</button>');
