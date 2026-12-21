@@ -61,7 +61,7 @@
     session: function () { var id = jget('crm.session', null); var u = demo.users().filter(function (x) { return x.id === id; })[0]; me = u ? pub(u) : null; return me; },
     profiles: function () { return demo.users().map(pub); },
     seed: function () {
-      if (jget('crm.seedv', 0) < 3) { Object.keys(LS).filter(function (k) { return k.indexOf('crm.') === 0 && k !== 'crm.lang' && k !== 'crm.theme'; }).forEach(function (k) { LS.removeItem(k); }); jset('crm.seedv', 3); }
+      if (jget('crm.seedv', 0) < 4) { Object.keys(LS).filter(function (k) { return k.indexOf('crm.') === 0 && k !== 'crm.lang' && k !== 'crm.theme'; }).forEach(function (k) { LS.removeItem(k); }); jset('crm.seedv', 4); }
       var users = demo.users(), ex = users.filter(function (u) { return u.email === 'demo@shadows.local'; })[0];
       if (ex) { jset('crm.session', ex.id); me = pub(ex); return me; }
       var boss = { id: uid(), email: 'demo@shadows.local', pw: 'demo', name: SL('Demo Admin', 'مدير تجريبي'), role: 'admin', created_at: now() };
@@ -153,10 +153,164 @@
         lv.push({ id: uid(), user_id: hana.id, type: 'sick', start_date: d(1), end_date: d(1), days: 1, reason: '', status: 'approved', created_at: ago(1) });
         demo.saveT('leaves', lv);
       })();
+      /* points: a week of required check-in times, attendance against them, tasks that were
+         finished, and one manual adjustment — so the demo page shows a real month */
+      (function () {
+        var req = [], att = [], tk = demo.t('tasks'), lv = demo.t('leaves'), us = demo.users();
+        var staff = us.filter(function (u) { return u.role === 'employee'; });
+        var dayOf = function (n) { return new Date(Date.now() - n * 864e5).toISOString().slice(0, 10); };
+        for (var i = 6; i >= 1; i--) req.push({ id: uid(), day: dayOf(i), required_time: '09:00', set_by: boss.id, created_at: ago(i) });
+        demo.saveT('attendance_required', req);
+        staff.forEach(function (u, k) {
+          for (var j = 6; j >= 1; j--) {
+            if ((k + j) % 4 === 0) continue;                       /* one missed day each, so absence shows */
+            var late = (k === 1 && j === 2) || (k === 3 && j === 5);
+            att.push({ id: uid(), user_id: u.id, check_in: dayOf(j) + (late ? 'T07:40:00Z' : 'T06:30:00Z'), check_out: null, created_at: dayOf(j) + 'T06:30:00Z' });
+          }
+        });
+        demo.saveT('attendance', att);
+        staff.forEach(function (u, k) {
+          for (var j = 1; j <= 3; j++) {
+            var due = dayOf(j + 1), done = dayOf(j - (k === 2 ? -1 : 0));
+            tk.push({ id: uid(), created_by: boss.id, assigned_to: u.id, title: SL('Task ' + j + ' for ' + (u.name || u.email), 'Task ' + j + ' لـ ' + (u.name || u.email)), description: '', priority: 'normal', status: 'done', due_date: due, done_at: done + 'T12:00:00Z', created_at: dayOf(j + 4), updated_at: done + 'T12:00:00Z' });
+          }
+        });
+        demo.saveT('tasks', tk);
+        lv.push({ id: uid(), user_id: staff[1] ? staff[1].id : boss.id, type: 'annual', start_date: dayOf(4), end_date: dayOf(3), days: 2, reason: SL('Family trip', 'سفر عائلي'), status: 'approved', created_at: ago(9) });
+        demo.saveT('leaves', lv);
+        demo.saveT('point_entries', [
+          { id: uid(), user_id: staff[0] ? staff[0].id : boss.id, points: 10, reason: SL('Covered the bakery shoot on her day off', 'غطّت تصوير المخبز في يوم راحتها'), month: new Date().toISOString().slice(0, 7), created_by: boss.id, created_at: ago(2) }
+        ]);
+        demoPoints.rules(); demoPoints.bands();
+      })();
       jset('crm.session', boss.id); me = pub(boss); return me;
     }
   };
   function pub(u) { return { id: u.id, email: u.email, name: u.name, role: u.role, team: u.team || '', job_title: u.job_title || null, disabled_at: u.disabled_at || null }; }
+
+  /* ---------------- POINTS: demo engine ---------------- */
+  /* The same rules the server applies in sql/round19.sql, over the demo data on this device:
+     attendance against the day's required time, an absence only on a required day that is not in
+     the future, tasks judged against their due date in the month they were finished, approved
+     leave worth zero, and manual entries for their own month. */
+  var PTS_RULES = [
+    { name: 'حضور في الميعاد', event: 'att_on_time', points: 3 },
+    { name: 'تأخير', event: 'att_late', points: -2 },
+    { name: 'غياب', event: 'att_absent', points: -6 },
+    { name: 'Task اتسلّم في الميعاد', event: 'task_on_time', points: 5 },
+    { name: 'Task اتأخر', event: 'task_late', points: -3 },
+    { name: 'إجازة معتمدة', event: 'leave_approved', points: 0 }
+  ];
+  var PTS_BANDS = [
+    { label: 'مكافأة كاملة', min_points: 90, max_points: null, kind: 'bonus', amount: 500 },
+    { label: 'مكافأة', min_points: 70, max_points: 89, kind: 'bonus', amount: 250 }
+  ];
+  function dCairoDay(iso) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)); } catch (e) { return String(iso).slice(0, 10); } }
+  function dCairoMins(iso) { try { var p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).split(':'); return (+p[0]) * 60 + (+p[1]); } catch (e) { var d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); } }
+  function dHmMins(t) { var p = String(t || '00:00').split(':'); return (+p[0]) * 60 + (+p[1]); }
+  function dNextMonth(m) { var p = m.split('-'); return new Date(Date.UTC(+p[0], +p[1], 1)).toISOString().slice(0, 10); }
+  function dDayBefore(iso) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); }
+  function dDaysIn(a, b) { return Math.round((new Date(b + 'T12:00:00Z') - new Date(a + 'T12:00:00Z')) / 864e5) + 1; }
+
+  var demoPoints = {
+    rules: function () { var r = demo.t('point_rules'); if (!r.length) { r = PTS_RULES.map(function (x) { return Object.assign({ id: uid(), active: true, created_at: now() }, x); }); demo.saveT('point_rules', r); } return r; },
+    bands: function () { var b = demo.t('point_bands'); if (!b.length) { b = PTS_BANDS.map(function (x) { return Object.assign({ id: uid(), created_at: now() }, x); }); demo.saveT('point_bands', b); } return b; },
+    entries: function () { return demo.t('point_entries'); },
+    payouts: function () { return demo.t('point_payouts'); },
+    value: function (ev, rules) { return (rules || demoPoints.rules()).filter(function (r) { return r.event === ev && r.active; }).reduce(function (s, r) { return s + Number(r.points || 0); }, 0); },
+    calc: function (m) {
+      var rules = demoPoints.rules(), rows = [], reqs = demo.t('attendance_required') || [], att = demo.t('attendance') || [],
+        tasks = demo.t('tasks') || [], leaves = demo.t('leaves') || [], users = demo.users(), today = dCairoDay(now());
+      var first = {};
+      att.forEach(function (a) {
+        var d = dCairoDay(a.check_in); if (d.slice(0, 7) !== m) return;
+        var k = a.user_id + '|' + d; if (!first[k] || a.check_in < first[k]) first[k] = a.check_in;
+      });
+      Object.keys(first).forEach(function (k) {
+        var u = k.split('|')[0], day = k.split('|')[1];
+        var req = reqs.filter(function (r) { return r.day === day; })[0]; if (!req) return;
+        var on = dCairoMins(first[k]) <= dHmMins(req.required_time);
+        rows.push({ user_id: u, ev: on ? 'att_on_time' : 'att_late', pts: demoPoints.value(on ? 'att_on_time' : 'att_late', rules), ts: first[k], ref: null, note: null, actor: null });
+      });
+      reqs.filter(function (r) { return r.day.slice(0, 7) === m && r.day <= today; }).forEach(function (r) {
+        users.forEach(function (u) {
+          if (u.role !== 'employee' || u.disabled_at) return;
+          if (dCairoDay(u.created_at) >= r.day) return;
+          if (att.some(function (a) { return a.user_id === u.id && dCairoDay(a.check_in) === r.day; })) return;
+          if (leaves.some(function (l) { return l.user_id === u.id && l.status === 'approved' && l.start_date <= r.day && l.end_date >= r.day; })) return;
+          rows.push({ user_id: u.id, ev: 'att_absent', pts: demoPoints.value('att_absent', rules), ts: r.day + 'T00:00:00', ref: null, note: null, actor: null });
+        });
+      });
+      tasks.forEach(function (t) {
+        if (t.status !== 'done' || !t.assigned_to || !t.due_date) return;
+        var at = t.done_at || t.updated_at || t.created_at;
+        if (dCairoDay(at).slice(0, 7) !== m) return;
+        var on = dCairoDay(at) <= t.due_date;
+        rows.push({ user_id: t.assigned_to, ev: on ? 'task_on_time' : 'task_late', pts: demoPoints.value(on ? 'task_on_time' : 'task_late', rules), ts: at, ref: t.id, note: t.title, actor: null });
+      });
+      var mStart = m + '-01', mEnd = dNextMonth(m), last = dDayBefore(mEnd);
+      leaves.forEach(function (l) {
+        if (l.status !== 'approved' || !l.start_date || !l.end_date) return;
+        if (!(l.start_date < mEnd && l.end_date >= mStart)) return;
+        var from = l.start_date > mStart ? l.start_date : mStart, to = l.end_date < last ? l.end_date : last;
+        rows.push({ user_id: l.user_id, ev: 'leave_approved', pts: demoPoints.value('leave_approved', rules), ts: l.start_date + 'T00:00:00', ref: l.id, note: String(Math.max(0, dDaysIn(from, to))), actor: null });
+      });
+      demoPoints.entries().filter(function (e) { return e.month === m; }).forEach(function (e) {
+        rows.push({ user_id: e.user_id, ev: 'manual', pts: Number(e.points), ts: e.created_at, ref: e.id, note: e.reason, actor: e.created_by });
+      });
+      return rows;
+    },
+    total: function (u, m) { return demoPoints.calc(m).filter(function (r) { return r.user_id === u; }).reduce(function (s, r) { return s + Number(r.pts || 0); }, 0); },
+    board: function (m) {
+      var tot = {};
+      demo.users().forEach(function (u) { if (u.role !== 'admin' && !u.disabled_at) tot[u.id] = 0; });
+      demoPoints.calc(m).forEach(function (r) { if (tot[r.user_id] !== undefined) tot[r.user_id] += Number(r.pts || 0); });
+      var arr = Object.keys(tot).map(function (id) { return { user_id: id, pts: tot[id] }; });
+      arr.sort(function (a, b) { return b.pts - a.pts || (String(a.user_id) < String(b.user_id) ? -1 : 1); });
+      var rk = 0, prev = null;
+      arr.forEach(function (r, i) { if (prev === null || r.pts !== prev) { rk = i + 1; prev = r.pts; } r.rk = rk; });
+      return arr;
+    },
+    bandFor: function (pts) {
+      var b = demoPoints.bands().filter(function (x) { return Number(x.min_points) <= pts && (x.max_points === null || x.max_points === undefined || x.max_points === '' || Number(x.max_points) >= pts); });
+      b.sort(function (x, y) { return Number(y.min_points) - Number(x.min_points); });
+      return b[0] || null;
+    },
+    me: function (m) {
+      var row = demoPoints.board(m).filter(function (x) { return x.user_id === me.id; })[0] || null;
+      var pts = row ? row.pts : demoPoints.total(me.id, m), band = demoPoints.bandFor(pts);
+      return { pts: pts, rk: row ? row.rk : null, total: demoPoints.board(m).length, band_label: band ? band.label : null, band_kind: band ? band.kind : null, band_amount: band ? band.amount : null,
+        applied: demoPoints.payouts().some(function (x) { return x.user_id === me.id && x.month === m; }) };
+    },
+    ledger: function (u, m) { return demoPoints.calc(m).filter(function (r) { return r.user_id === u; }).sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)); }); },
+    ready: function (m) {
+      var pay = demo.t('payroll') || [];
+      return demoPoints.board(m).map(function (r) {
+        var band = demoPoints.bandFor(r.pts);
+        return { user_id: r.user_id, pts: r.pts, band_label: band ? band.label : null, kind: band ? band.kind : null, amount: band ? band.amount : null,
+          applied: demoPoints.payouts().some(function (x) { return x.user_id === r.user_id && x.month === m; }),
+          in_payroll: pay.some(function (x) { return x.user_id === r.user_id && x.month === m; }) };
+      });
+    },
+    apply: function (u, m) {
+      if (demoPoints.payouts().some(function (x) { return x.user_id === u && x.month === m; })) return { status: 'already' };
+      var pts = demoPoints.total(u, m), band = demoPoints.bandFor(pts);
+      if (!band) return { status: 'no_band', points: pts };
+      var pay = demoPoints.payouts();
+      pay.push({ id: uid(), user_id: u, month: m, points: pts, band_label: band.label, kind: band.kind, amount: band.amount, applied_by: me.id, created_at: now() });
+      demo.saveT('point_payouts', pay);
+      var rows = demo.t('payroll') || [], row = rows.filter(function (r) { return r.user_id === u && r.month === m; })[0];
+      if (!row) {
+        var prev = rows.filter(function (r) { return r.user_id === u && r.month < m; }).sort(function (a, b) { return String(b.month).localeCompare(String(a.month)); })[0];
+        rows.push({ id: uid(), user_id: u, month: m, base: prev ? prev.base : 0, additions: band.kind === 'bonus' ? band.amount : 0, deductions: band.kind === 'deduction' ? band.amount : 0, note: 'الأساسي متسحب من الشهر اللي فات · النقاط: ' + band.label, created_at: now() });
+      } else {
+        if (band.kind === 'bonus') row.additions = Number(row.additions || 0) + Number(band.amount); else row.deductions = Number(row.deductions || 0) + Number(band.amount);
+        row.note = (row.note ? row.note + ' · ' : '') + 'النقاط: ' + band.label;
+      }
+      demo.saveT('payroll', rows);
+      return { status: 'applied', points: pts, label: band.label, kind: band.kind, amount: band.amount };
+    }
+  };
 
   /* ---------------- LIVE engine (Supabase REST) ---------------- */
   var base = (CFG.supabaseUrl || '').replace(/\/+$/, '');
@@ -316,6 +470,9 @@
     profiles: async function () { return live ? remote.profiles() : demo.profiles(); },
     list: async function (t) {
       if (live) return remote.list(t);
+      if (t === 'point_rules') return demoPoints.rules();
+      if (t === 'point_bands') return demoPoints.bands();
+      if (t === 'point_entries') return demoPoints.entries();
       var src = demo.t(t); if (t === 'payroll' && me && me.role !== 'admin') src = src.filter(function (r) { return r.user_id === me.id; });   // demo mirror of the RLS rule
       return src.slice().sort(function (a, b) { return (b.created_at || '').localeCompare(a.created_at || ''); });
     },
@@ -328,7 +485,7 @@
     },
     insert: async function (t, row) {
       row = Object.assign({}, row);
-      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'chat_messages', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll', 'attendance_required', 'teams', 'staff_notes'].indexOf(t) < 0) row.user_id = me.id;
+      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'chat_messages', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll', 'attendance_required', 'teams', 'staff_notes', 'point_rules', 'point_bands', 'point_entries'].indexOf(t) < 0) row.user_id = me.id;
       if (live) return remote.insert(t, row);
       row.id = uid(); row.created_at = now(); if (t === 'tasks') row.updated_at = row.created_at; if (t === 'attendance') { row.check_in = row.created_at; row.check_out = null; }
       var rows = demo.t(t); rows.push(row); demo.saveT(t, rows); return row;
@@ -399,6 +556,13 @@
       var u = demo.users(); u.forEach(function (x) { if (x.id === id) x.team = team; }); demo.saveUsers(u);
     },
     resetDemo: function () { Object.keys(LS).filter(function (k) { return k.indexOf('crm.') === 0; }).forEach(function (k) { LS.removeItem(k); }); },
+    points: {
+      board: function (m) { return live ? remote.rpc('points_board', { p_month: m }).then(function (r) { return r || []; }) : Promise.resolve(demoPoints.board(m)); },
+      me: function (m) { return live ? remote.rpc('points_me', { p_month: m }).then(function (r) { return (r && r[0]) || null; }) : Promise.resolve(demoPoints.me(m)); },
+      ledger: function (u, m) { return live ? remote.rpc('points_ledger', { p_user: u, p_month: m }).then(function (r) { return r || []; }) : Promise.resolve(demoPoints.ledger(u, m)); },
+      ready: function (m) { return live ? remote.rpc('points_apply_ready', { p_month: m }).then(function (r) { return r || []; }) : Promise.resolve(demoPoints.ready(m)); },
+      apply: function (u, m) { return live ? remote.rpc('points_apply', { p_user: u, p_month: m }) : Promise.resolve(demoPoints.apply(u, m)); }
+    },
     me: function () { return me; },
     TABLES: TABLES
   };

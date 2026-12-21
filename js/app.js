@@ -4,11 +4,11 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '135';
+  var BUILD = '137';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'chat', 'expenses', 'salary', 'assets', 'resign', 'me'];
+  var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'chat', 'expenses', 'salary', 'points', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
-  var DIALORD = ['salary', 'expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients', 'materials'];
+  var DIALORD = ['salary', 'points', 'expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients', 'materials'];
   function dset(i) { if (dial && i >= 0) dial.set(i); }
   function DI(oi) { return DIALORD.indexOf(ORDER[oi]); }
   var me = null, profiles = [], D = { chat_messages: [], tasks: [], task_comments: [], attendance: [], notifications: [], decisions: [], task_ack: [], stars: [], broadcasts: [], leaves: [], resignations: [], clients: [], retainers: [], expenses: [], assets: [], client_members: [], attendance_required: [] };
@@ -240,10 +240,11 @@
   }
   function payrollSheet() {
     if (!isAdm()) return;
+    ptsPayLoad();
     var rows = profiles.map(function (p) { var r = payRow(p.id, payMonth); return '<button class="item row" data-act="payedit" data-u="' + p.id + '"><div><div class="t">' + esc(p.name || p.email) + '</div><small style="color:var(--ash)">' + (r ? L('Deductions', 'خصم') + ' ' + money(r.deductions) : L('Not entered', 'لسه ماتسجلش')) + '</small></div><b>' + (r ? money(netOf(r)) : '') + '</b></button>'; }).join('');
     var tot = profiles.reduce(function (s, p) { var r = payRow(p.id, payMonth); return s + (r ? netOf(r) : 0); }, 0);
     openSheet('<h2>' + L('Payroll', 'الرواتب') + '</h2><div class="acts" style="margin:0 0 10px"><button class="btn" data-act="paymonth" data-m="' + monthShift(payMonth, -1) + '">‹</button><button class="btn ghost" style="flex:3;cursor:default">' + monthLabel(payMonth) + '</button><button class="btn" data-act="paymonth" data-m="' + monthShift(payMonth, 1) + '">›</button></div>' +
-      '<div class="kpi red" style="margin-bottom:12px"><b>' + money(tot) + '</b><span>' + L('Total net this month', 'إجمالي الصافي الشهر ده') + '</span></div>' + rows);
+      '<div class="kpi red" style="margin-bottom:12px"><b>' + money(tot) + '</b><span>' + L('Total net this month', 'إجمالي الصافي الشهر ده') + '</span></div>' + rows + ptsPayLines());
   }
   function payEdit(uid) {
     var p = profiles.filter(function (x) { return x.id === uid; })[0]; if (!p || !isAdm()) return;
@@ -469,7 +470,7 @@ function teamsSheet() {
   var EMPTY = function () { return '<div class="empty e-' + (ORDER[cur] || 'home') + '"><svg class="emptyeye" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/></svg><div>' + EMPTYTXT() + '</div></div>'; };
   function openLbl(n) { return I18N.lang === 'ar' ? (n ? 'Tasks مفتوحة: ' + n : 'مفيش Tasks مفتوحة') : (n === 0 ? 'No open tasks' : n + (n === 1 ? ' open task' : ' open tasks')); }
   function EMPTYTXT() { var m = { home: ['All quiet. Nothing needs you.', 'هادي. مفيش حاجة محتاجاك.'], tasks: [(isMgr() ? 'No tasks here. Tap + to add one.' : 'No tasks here.'), 'مفيش مهام هنا.'], attend: ['No check-ins yet.', 'مفيش حضور متسجل لسه.'], leaves: ['No leave requests.', 'مفيش طلبات إجازة.'], clients: [(isMgr() ? 'No clients yet. Tap + to add one.' : 'No clients yet.'), 'مفيش عملاء لسه.'], expenses: ['No expenses yet.', 'مفيش مصروفات لسه.'], assets: ['No files yet. Tap New asset to add a link.', 'مفيش ملفات لسه. دوس ملف جديد وضيف لينك.'], resign: ['No resignations.', 'مفيش استقالات.'], materials: ['No clients yet. Admins add clients and their files here.', 'مفيش عملاء لسه. الأدمن بيضيف العملاء وملفاتهم هنا.'], me: ['Nothing here.', 'مفيش حاجة هنا.'] }[ORDER[cur] || 'home']; return m ? L(m[0], m[1]) : T('none'); }
-  var ENNAME = { staff: 'EMPLOYEES', expenses: 'EXPENSES', salary: 'SALARY', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', materials: 'MATERIALS', chat: 'CHAT', resign: 'RESIGNATIONS', me: 'PROFILE' };
+  var ENNAME = { staff: 'EMPLOYEES', expenses: 'EXPENSES', salary: 'SALARY', points: 'POINTS', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', materials: 'MATERIALS', chat: 'CHAT', resign: 'RESIGNATIONS', me: 'PROFILE' };
   var V = {};
   V.staff = staffView;
   V.home = function () {
@@ -912,6 +913,227 @@ V.attend = function () {
     }
     return h;
   };
+
+  /* ---------- points: rules the admins build, a number every month, a team ranking ---------- */
+  var ptsMonth = ymd(new Date()).slice(0, 7);
+  var PTS = { month: null, at: 0, me: null, board: [], ledger: [], ready: [], rules: [], bands: [], entries: [], busy: false, err: '' };
+  var PTS_EV = ['att_on_time', 'att_late', 'att_absent', 'task_on_time', 'task_late', 'leave_approved'];
+  var PREADY = {}, PREADY_BUSY = {};
+  function ptsEvName(ev) {
+    return { att_on_time: L('On-time attendance', 'حضور في الميعاد'), att_late: L('Lateness', 'تأخير'), att_absent: L('Absence', 'غياب'),
+      task_on_time: L('Task delivered on time', 'Task اتسلّم في الميعاد'), task_late: L('Task delivered late', 'Task اتأخر'),
+      leave_approved: L('Approved leave', 'إجازة معتمدة'), manual: L('Manual adjustment', 'تعديل يدوي') }[ev] || ev;
+  }
+  function ptsTeam() { return profiles.filter(function (p) { return p.role !== 'admin' && !p.disabled_at; }); }
+  function ptsDay(ts) { try { return new Date(ts).toLocaleDateString(I18N.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: '2-digit', month: '2-digit' }); } catch (e) { return ''; } }
+  function ptsSigned(n) { n = Number(n || 0); return (n > 0 ? '+' : n < 0 ? '-' : '') + Math.abs(n); }
+  function ptsMonthNav() {
+    var next = monthShift(ptsMonth, 1) > ymd(new Date()).slice(0, 7);
+    return '<div class="acts" style="margin:0 0 14px"><button class="btn" data-act="ptsmonth" data-m="' + monthShift(ptsMonth, -1) + '">‹</button><button class="btn ghost" style="flex:3;cursor:default">' + monthLabel(ptsMonth) + '</button><button class="btn" data-act="ptsmonth" data-m="' + monthShift(ptsMonth, 1) + '"' + (next ? ' disabled' : '') + '>›</button></div>';
+  }
+  function ptsReload() {
+    var m = ptsMonth, jobs = [Store.points.me(m), Store.points.board(m), Store.points.ledger(me.id, m)];
+    if (isAdm()) jobs = jobs.concat([Store.points.ready(m), Store.list('point_rules'), Store.list('point_bands'), Store.list('point_entries')]);
+    return Promise.all(jobs).then(function (r) {
+      PTS.me = r[0]; PTS.board = r[1] || []; PTS.ledger = r[2] || [];
+      if (isAdm()) { PTS.ready = r[3] || []; PTS.rules = r[4] || []; PTS.bands = r[5] || []; PTS.entries = r[6] || []; }
+      PTS.month = m; PTS.at = Date.now(); PTS.err = '';
+      if (inPanel && ORDER[cur] === 'points') render(0);
+      return true;
+    });
+  }
+  function ptsFetch(force) {
+    if (!me) return;
+    if (!force && (PTS.month === ptsMonth || PTS.err)) return;
+    if (PTS.busy) return;
+    PTS.busy = true;
+    ptsReload().catch(function (e) {
+      PTS.err = String((e && e.message) || e);
+      if (inPanel && ORDER[cur] === 'points') render(0);
+    }).then(function () { PTS.busy = false; });
+  }
+  async function ptsAct(fn, okMsg) {
+    try { await fn(); PTS.month = null; PTS.at = 0; await load(); await ptsReload(); if (okMsg) toast(T(okMsg)); return true; }
+    catch (e) { toast(failMsg(e)); return false; }
+  }
+  V.points = function () {
+    ptsFetch(false);
+    var h = '<h1>' + L('Points', 'النقاط') + '</h1><p class="sub">' + L('Points add up on their own from attendance and tasks. Every month starts fresh.', 'النقاط بتتحسب لوحدها من الحضور والتاسكات. كل شهر بيبدأ من جديد.') + '</p>' + ptsMonthNav();
+    if (PTS.err) {
+      var need = /could not find|does not exist|schema cache|404/i.test(PTS.err);
+      return h + '<div class="card"><b>' + (need ? L('The database needs one step first', 'قاعدة البيانات محتاجة خطوة الأول') : L('Could not load the points', 'معرفتش أجيب النقاط')) + '</b><p class="m" style="color:var(--ash);margin:8px 0 0">' + (need ? L('This page needs the round19 SQL run once in Supabase. Until then it stays empty.', 'الصفحة دي محتاجة round19.sql يتشغل مرة واحدة في سوبابيز. لحد ساعتها هتفضل فاضية.') : esc(PTS.err)) + '</p><button class="btn" data-act="ptsretry" style="margin-top:12px">' + L('Try again', 'جرّب تاني') + '</button></div>';
+    }
+    var my = PTS.me;
+    if (!my) return h + '<p class="sub">' + L('Loading…', 'بيحمّل…') + '</p>';
+    var bd = PTS.board || [], led = PTS.ledger || [];
+    var who = function (id) { var p = profiles.filter(function (x) { return x.id === id; })[0]; return p ? (p.name || p.email) : '?'; };
+
+    if (isAdm()) {
+      var top = bd.length ? { name: who(bd[0].user_id), pts: bd[0].pts } : null;
+      h += '<div class="kpi red" style="margin:0 0 10px"><b class="pnum">' + (top ? ptsSigned(top.pts) : '-') + '</b><span>' + (top ? esc(top.name) + ' · ' + L('top of the month', 'أعلى نقاط الشهر') : L('nothing yet this month', 'لسه مفيش حاجة الشهر ده')) + '</span></div>';
+      var pend = (PTS.ready || []).filter(function (r) { return r.band_label && !r.applied; });
+      if (pend.length) h += '<button class="item" data-act="ptspay"><div class="t">' + (pend.length === 1 ? L('One person is waiting for your tap', 'واحد مستني موافقتك') : L(pend.length + ' people are waiting for your tap', pend.length + ' مستنيين موافقتك')) + '</div><div class="m"><span>' + L('On the payroll page', 'في صفحة الرواتب') + '</span></div></button>';
+    } else {
+      h += '<div class="kpi red" style="margin:0 0 10px"><b class="pnum">' + ptsSigned(my.pts) + '</b><span>' + L('my points · ', 'نقاطي · ') + monthLabel(ptsMonth) + '</span></div>';
+      h += '<div class="two3"><div class="kpi"><b>' + (my.rk ? my.rk : '-') + '</b><span>' + (my.rk ? L('of ' + my.total + ' in the team', 'من ' + my.total + ' في الفريق') : L('no place', 'من غير ترتيب')) + '</span></div>' +
+        '<div class="kpi' + (my.band_kind === 'deduction' ? ' red' : '') + '"><b class="pnum">' + (my.band_label ? (my.band_kind === 'deduction' ? '-' : '+') + Number(my.band_amount) : '-') + '</b><span>' + (my.band_label ? esc(my.band_label) : L('no band', 'مفيش شريحة')) + '</span></div></div>';
+      if (my.band_label) h += '<p class="m" style="color:var(--mut);margin:0 0 14px">' + (my.applied ? L('On the payroll line already.', 'متضافه على الراتب خلاص.') : L('Waiting for an admin to approve it on the payroll page.', 'مستنية موافقة الأدمن من صفحة الرواتب.')) + '</p>';
+    }
+
+    h += '<h2>' + L('Team ranking', 'ترتيب الفريق') + '</h2>';
+    h += bd.length ? '<div class="plist">' + bd.map(function (r) {
+      var on = r.user_id === me.id;
+      return '<div class="prow' + (on ? ' me' : '') + '"><span class="prk' + (r.rk <= 3 ? ' top' : '') + '">' + r.rk + '</span><span class="pnm">' + esc(who(r.user_id)) + (on ? ' <i>' + L('you', 'انت') + '</i>' : '') + '</span><b class="ppts' + (Number(r.pts) < 0 ? ' neg' : '') + '">' + ptsSigned(r.pts) + '</b></div>';
+    }).join('') + '</div>' : '<p class="sub">' + L('Nobody on the board yet.', 'لسه مفيش حد على اللوحة.') + '</p>';
+    h += '<p class="m" style="color:var(--mut);margin:10px 0 0">' + L('The ranking is for everyone. Nobody sees anyone else\'s detail.', 'الترتيب بيشوفه الكل. تفاصيل نقاط حد تاني محدش بيشوفها.') + '</p>';
+
+    if (!isAdm() || led.length) {
+      h += '<h2>' + L('Where my points came from', 'نقاطي جت من إيه') + '</h2>';
+      h += led.length ? '<div class="plist">' + led.map(function (r) {
+        var actor = r.actor && r.actor !== me.id ? ' · ' + esc(who(r.actor)) : '';
+        var note = r.ev === 'leave_approved' ? (r.note ? ' · ' + r.note + ' ' + L('days', 'يوم') : '') : (r.note ? ' · ' + esc(r.note) : '');
+        return '<div class="prow"><span class="pdt">' + ptsDay(r.ts) + '</span><span class="pnm">' + esc(ptsEvName(r.ev)) + '<small>' + note + actor + '</small></span><b class="ppts' + (Number(r.pts) < 0 ? ' neg' : '') + '">' + ptsSigned(r.pts) + '</b></div>';
+      }).join('') + '</div>' : '<p class="sub">' + L('Nothing recorded this month.', 'مفيش حاجة متسجلة الشهر ده.') + '</p>';
+    }
+
+    if (isAdm()) h += '<h2>' + L('Admin', 'الإدارة') + '</h2><div class="acts" style="margin:0 0 12px"><button class="btn" data-act="ptsrules">' + L('Rules', 'القواعد') + '</button><button class="btn" data-act="ptsmanual">' + L('Manual points', 'تعديل يدوي') + '</button><button class="btn" data-act="ptsbands">' + L('Conversion', 'التحويل') + '</button></div>';
+    return h;
+  };
+
+  function ptsRulesSheet() {
+    if (!isAdm()) return;
+    var rules = PTS.rules || [];
+    openSheet('<h2>' + L('Points rules', 'قواعد النقاط') + '</h2><p class="sub">' + L('Every active rule counts once each time its event happens. Two rules on the same event add up.', 'كل قاعدة مفعّلة بتتحسب مرة كل ما الحدث يحصل. قاعدتين على نفس الحدث بيتجمعوا.') + '</p>' +
+      (rules.length ? rules.map(function (r) {
+        var p = Number(r.points || 0);
+        return '<div class="card"><div class="row"><b>' + esc(r.name) + '</b><span class="pill pnum ' + (p < 0 ? 'urgent' : p > 0 ? 'done' : '') + '">' + ptsSigned(p) + '</span></div>' +
+          ((r.name === ptsEvName(r.event) && r.active) ? '' : '<small style="color:var(--ash)">' + esc(ptsEvName(r.event)) + (r.active ? '' : ' · ' + L('off', 'متوقفة')) + '</small>') +
+          '<div class="acts" style="margin-top:10px"><button class="btn" data-ptrule="' + r.id + '">' + T('edit') + '</button><button class="btn ghost" data-ptruledel="' + r.id + '">' + T('delete') + '</button></div></div>';
+      }).join('') : '<p class="sub">' + L('No rules yet.', 'مفيش قواعد لسه.') + '</p>') +
+      '<button class="btn big" data-ptrule="new">' + L('New rule', 'قاعدة جديدة') + '</button>');
+  }
+  function ptsRuleForm(id) {
+    if (!isAdm()) return;
+    var r = id === 'new' ? { name: '', event: 'att_on_time', points: 3, active: true } : (PTS.rules || []).filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    openSheet('<h2>' + (id === 'new' ? L('New rule', 'قاعدة جديدة') : L('Edit rule', 'تعديل القاعدة')) + '</h2>' +
+      '<label class="fld"><span>' + L('Name', 'الاسم') + '</span><input id="prn" maxlength="60" autocomplete="off" value="' + esc(r.name || '') + '"></label>' +
+      '<label class="fld"><span>' + L('Event', 'الحدث') + '</span><select id="pre">' + PTS_EV.map(function (e) { return '<option value="' + e + '"' + (e === r.event ? ' selected' : '') + '>' + esc(ptsEvName(e)) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="fld"><span>' + L('Points (negative takes away)', 'النقاط (بالسالب بخصم)') + '</span><input id="prp" type="number" inputmode="numeric" dir="ltr" value="' + Number(r.points || 0) + '"></label>' +
+      '<label class="row" style="justify-content:flex-start;margin:0 0 14px"><input type="checkbox" id="pra" style="width:auto"' + (r.active ? ' checked' : '') + '> ' + L('Active', 'مفعّلة') + '</label>' +
+      '<p class="err" id="ferr"></p><button class="btn big" id="ok">' + T('save') + '</button>');
+    $('#ok').onclick = async function () {
+      var nm = f('#prn').replace(/\s+/g, ' ').trim(), ev = f('#pre'), pv = parseInt(f('#prp'), 10), act = $('#pra').checked;
+      if (!nm) { $('#ferr').textContent = L('Give the rule a name.', 'اكتب اسم للقاعدة.'); return; }
+      if (isNaN(pv) || pv < -100 || pv > 100) { $('#ferr').textContent = L('Points go from -100 to 100.', 'النقاط من -100 لـ 100.'); return; }
+      var row = { name: nm.slice(0, 60), event: ev, points: pv, active: act };
+      var ok = await ptsAct(function () { return id === 'new' ? Store.insert('point_rules', row) : Store.update('point_rules', id, row); }, 'saved');
+      if (ok) ptsRulesSheet();
+    };
+  }
+  function ptsRuleDelete(id) {
+    if (!isAdm()) return;
+    var r = (PTS.rules || []).filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    openSheet('<h2>' + T('delete') + '</h2><p class="sub">' + esc(r.name) + '</p><p class="m" style="color:var(--ash)">' + L('The points it already added stay where they are. From now on it stops counting.', 'النقاط اللي اتضافت خلاص بتفضل زي ما هي. من دلوقتي بتبطّل تتحسب.') + '</p><div class="acts"><button class="btn danger" id="ok">' + T('delete') + '</button><button class="btn ghost" id="no">' + T('cancel') + '</button></div>');
+    $('#no').onclick = closeSheet;
+    $('#ok').onclick = async function () { var ok = await ptsAct(function () { return Store.remove('point_rules', id); }, 'saved'); if (ok) ptsRulesSheet(); };
+  }
+  function ptsManualSheet() {
+    if (!isAdm()) return;
+    var team = ptsTeam();
+    if (!team.length) { toast(L('No one on the team yet.', 'مفيش حد في الفريق لسه.')); return; }
+    openSheet('<h2>' + L('Manual points', 'تعديل يدوي') + '</h2><p class="sub">' + L('Give or take points from one person. The reason is required and stays in their history.', 'زوّد أو خصم نقاط من حد. السبب إلزامي وبيفضل في سجله.') + '</p>' +
+      '<label class="fld"><span>' + L('Who', 'مين') + '</span><select id="pmu">' + team.map(function (p) { return '<option value="' + p.id + '">' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="fld"><span>' + L('Points', 'النقاط') + '</span><input id="pmp" type="number" inputmode="numeric" dir="ltr" placeholder="' + L('10 or -5', '10 أو -5') + '"></label>' +
+      '<label class="fld"><span>' + L('Reason (required)', 'السبب (إلزامي)') + '</span><textarea id="pmr" maxlength="300" placeholder="' + L('What it was for', 'اتحسبت على إيه') + '"></textarea></label>' +
+      '<p class="sub" style="margin:-6px 0 12px">' + L('It counts in ', 'بتتحسب في ') + monthLabel(ptsMonth) + '</p>' +
+      '<p class="err" id="ferr"></p><button class="btn big" id="ok">' + T('save') + '</button>');
+    $('#ok').onclick = async function () {
+      var u = f('#pmu'), pv = parseInt(f('#pmp'), 10), rs = f('#pmr').replace(/\s+/g, ' ').trim();
+      if (isNaN(pv) || pv === 0) { $('#ferr').textContent = L('Write a number of points, up or down.', 'اكتب عدد النقاط، زيادة أو خصم.'); return; }
+      if (pv < -1000 || pv > 1000) { $('#ferr').textContent = L('That is too many points at once.', 'النقاط كتير أوي مرة واحدة.'); return; }
+      if (rs.length < 2) { $('#ferr').textContent = L('The reason is required.', 'السبب إلزامي.'); return; }
+      var ok = await ptsAct(function () { return Store.insert('point_entries', { user_id: u, points: pv, reason: rs.slice(0, 300), month: ptsMonth }); }, 'saved');
+      if (ok) closeSheet();
+    };
+  }
+  function ptsBandRange(b) {
+    var mn = Number(b.min_points), mx = (b.max_points === null || b.max_points === undefined || b.max_points === '') ? null : Number(b.max_points);
+    if (mx === null) return L(mn + ' and up', mn + ' وأكثر');
+    if (mn <= -99999) return L('under ' + (mx + 1), 'أقل من ' + (mx + 1));
+    return mn + ' - ' + mx;
+  }
+  function ptsBandsSheet() {
+    if (!isAdm()) return;
+    var bands = (PTS.bands || []).slice().sort(function (a, b) { return Number(b.min_points) - Number(a.min_points); });
+    openSheet('<h2>' + L('Conversion', 'التحويل') + '</h2><p class="sub">' + L('What a month of points turns into. Nothing reaches a salary until you approve it on the payroll page.', 'الشهر بيتحول لإيه. مفيش حاجة بتوصل للراتب غير لما توافق من صفحة الرواتب.') + '</p>' +
+      (bands.length ? bands.map(function (b) {
+        return '<div class="card"><div class="row"><b>' + esc(b.label) + '</b><span dir="ltr">' + (b.kind === 'deduction' ? '- ' : '+ ') + money(b.amount) + '</span></div>' +
+          '<small style="color:var(--ash)" dir="ltr">' + esc(ptsBandRange(b)) + ' · ' + (b.kind === 'deduction' ? L('deduction', 'خصم') : L('bonus', 'مكافأة')) + '</small>' +
+          '<div class="acts" style="margin-top:10px"><button class="btn" data-ptband="' + b.id + '">' + T('edit') + '</button><button class="btn ghost" data-ptbanddel="' + b.id + '">' + T('delete') + '</button></div></div>';
+      }).join('') : '<p class="sub">' + L('No bands yet.', 'مفيش شرائح لسه.') + '</p>') +
+      '<button class="btn big" data-ptband="new">' + L('New band', 'شريحة جديدة') + '</button>');
+  }
+  function ptsBandForm(id) {
+    if (!isAdm()) return;
+    var b = id === 'new' ? { label: '', min_points: 70, max_points: 89, kind: 'bonus', amount: 250 } : (PTS.bands || []).filter(function (x) { return x.id === id; })[0];
+    if (!b) return;
+    openSheet('<h2>' + (id === 'new' ? L('New band', 'شريحة جديدة') : L('Edit band', 'تعديل الشريحة')) + '</h2>' +
+      '<label class="fld"><span>' + L('Name', 'الاسم') + '</span><input id="pbl" maxlength="40" autocomplete="off" value="' + esc(b.label || '') + '"></label>' +
+      '<label class="fld"><span>' + L('From points', 'من نقاط') + '</span><input id="pbm" type="number" inputmode="numeric" dir="ltr" value="' + Number(b.min_points) + '"></label>' +
+      '<label class="fld"><span>' + L('To points (leave empty for no ceiling)', 'لحد نقاط (سيبه فاضي من غير سقف)') + '</span><input id="pbx" type="number" inputmode="numeric" dir="ltr" value="' + (b.max_points === null || b.max_points === undefined || b.max_points === '' ? '' : Number(b.max_points)) + '"></label>' +
+      '<label class="fld"><span>' + L('Type', 'النوع') + '</span><select id="pbk"><option value="bonus"' + (b.kind === 'bonus' ? ' selected' : '') + '>' + L('Bonus', 'مكافأة') + '</option><option value="deduction"' + (b.kind === 'deduction' ? ' selected' : '') + '>' + L('Deduction', 'خصم') + '</option></select></label>' +
+      '<label class="fld"><span>' + L('Amount (EGP)', 'المبلغ (جنيه)') + '</span><input id="pba" type="number" inputmode="decimal" dir="ltr" value="' + Number(b.amount || 0) + '"></label>' +
+      '<p class="err" id="ferr"></p><button class="btn big" id="ok">' + T('save') + '</button>');
+    $('#ok').onclick = async function () {
+      var lb = f('#pbl').replace(/\s+/g, ' ').trim(), mn = parseInt(f('#pbm'), 10), mxRaw = f('#pbx').trim(), mx = mxRaw === '' ? null : parseInt(mxRaw, 10),
+        kd = f('#pbk'), am = parseFloat(f('#pba'));
+      if (!lb) { $('#ferr').textContent = L('Give the band a name.', 'اكتب اسم للشريحة.'); return; }
+      if (isNaN(mn)) { $('#ferr').textContent = L('Write the points it starts at.', 'اكتب النقاط اللي بتبدأ منها.'); return; }
+      if (mx !== null && (isNaN(mx) || mx < mn)) { $('#ferr').textContent = L('The end must be the same as or above the start.', 'النهاية لازم تكون زي البداية أو أكبر.'); return; }
+      if (isNaN(am) || am < 0 || am > 1000000) { $('#ferr').textContent = L('Write a valid amount.', 'اكتب مبلغ صحيح.'); return; }
+      var hi = mx === null ? Infinity : mx;
+      var clash = (PTS.bands || []).some(function (x) {
+        if (x.id === id) return false;
+        var xmn = Number(x.min_points), xmx = (x.max_points === null || x.max_points === undefined || x.max_points === '') ? Infinity : Number(x.max_points);
+        return mn <= xmx && hi >= xmn;
+      });
+      if (clash) { $('#ferr').textContent = L('These points are already in another band.', 'النقاط دي داخلة في شريحة تانية.'); return; }
+      var row = { label: lb.slice(0, 40), min_points: mn, max_points: mx, kind: kd, amount: am };
+      var ok = await ptsAct(function () { return id === 'new' ? Store.insert('point_bands', row) : Store.update('point_bands', id, row); }, 'saved');
+      if (ok) ptsBandsSheet();
+    };
+  }
+  function ptsBandDelete(id) {
+    if (!isAdm()) return;
+    var b = (PTS.bands || []).filter(function (x) { return x.id === id; })[0];
+    if (!b) return;
+    openSheet('<h2>' + T('delete') + '</h2><p class="sub">' + esc(b.label) + '</p><p class="m" style="color:var(--ash)">' + L('Anything already approved stays on the payroll. This only changes what happens next.', 'أي حاجة اتحوّلت خلاص بتفضل على الراتب. ده بس بيغيّر اللي هيحصل بعد كده.') + '</p><div class="acts"><button class="btn danger" id="ok">' + T('delete') + '</button><button class="btn ghost" id="no">' + T('cancel') + '</button></div>');
+    $('#no').onclick = closeSheet;
+    $('#ok').onclick = async function () { var ok = await ptsAct(function () { return Store.remove('point_bands', id); }, 'saved'); if (ok) ptsBandsSheet(); };
+  }
+  function ptsPayLoad() {
+    var m = payMonth;
+    if (PREADY[m] !== undefined || PREADY_BUSY[m]) return;
+    PREADY_BUSY[m] = 1;
+    Store.points.ready(m).then(function (r) { PREADY[m] = r || []; PREADY_BUSY[m] = 0; if (sheetOpen) payrollSheet(); })
+      .catch(function () { PREADY[m] = []; PREADY_BUSY[m] = 0; if (sheetOpen) payrollSheet(); });
+  }
+  function ptsPayLines() {
+    var rd = PREADY[payMonth];
+    if (rd === undefined) return '';
+    var band = rd.filter(function (r) { return r.band_label; });
+    if (!band.length) return '<h2>' + L('This month\'s points', 'نقاط الشهر') + '</h2><p class="sub">' + L('Nobody lands in a band this month.', 'محدش وقع في شريحة الشهر ده.') + '</p>';
+    return '<h2>' + L('This month\'s points', 'نقاط الشهر') + '</h2>' + band.map(function (r) {
+      var p = profiles.filter(function (x) { return x.id === r.user_id; })[0] || { name: '?' };
+      var amt = (r.kind === 'deduction' ? '- ' : '+ ') + money(r.amount);
+      return '<div class="card"><div class="row"><b>' + esc(p.name || p.email) + '</b><span dir="ltr">' + ptsSigned(r.pts) + '</span></div>' +
+        '<small style="color:var(--ash)">' + esc(r.band_label) + ' · ' + amt + '</small>' +
+        (r.applied ? '<p class="m" style="color:var(--ash);margin:8px 0 0">' + L('On the payroll line already', 'متضافه على الراتب خلاص') + '</p>'
+          : '<button class="btn" data-ptapply="' + r.user_id + ':' + payMonth + '" style="margin-top:10px">' + L('Approve and add to payroll', 'وافق وضيفها للراتب') + '</button>') + '</div>';
+    }).join('');
+  }
 
   /* ---------- render + transitions ---------- */
   var inPanel = false, QUICK = { expenses: 1, assets: 1, tasks: 1, leaves: 1, clients: 1, resign: 1, materials: 1 };
@@ -1362,7 +1584,7 @@ V.attend = function () {
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis],[data-disgo],[data-tdel2],[data-staff],[data-sec],[data-snt],[data-ackview]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis],[data-disgo],[data-tdel2],[data-staff],[data-sec],[data-snt],[data-ackview],[data-ptrule],[data-ptruledel],[data-ptband],[data-ptbanddel],[data-ptapply]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
     else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; render(0); }
@@ -1415,6 +1637,25 @@ V.attend = function () {
     else if (d.act === 'payroll') { payrollSheet(); }
     else if (d.act === 'paymonth') { payMonth = d.m; payrollSheet(); }
     else if (d.act === 'payedit') payEdit(d.u);
+    else if (d.act === 'ptsmonth') { ptsMonth = d.m; PTS.err = ''; PTS.month = null; PTS.at = 0; if (inPanel && ORDER[cur] === 'points') { render(0); ptsFetch(true); } }
+    else if (d.act === 'ptsretry') { PTS.err = ''; PTS.month = null; ptsFetch(true); render(0); }
+    else if (d.act === 'ptsrules') ptsRulesSheet();
+    else if (d.act === 'ptsmanual') ptsManualSheet();
+    else if (d.act === 'ptsbands') ptsBandsSheet();
+    else if (d.act === 'ptspay') { payMonth = ptsMonth; payrollSheet(); }
+    else if (d.ptrule) ptsRuleForm(d.ptrule);
+    else if (d.ptruledel) ptsRuleDelete(d.ptruledel);
+    else if (d.ptband) ptsBandForm(d.ptband);
+    else if (d.ptbanddel) ptsBandDelete(d.ptbanddel);
+    else if (d.ptapply) {
+      var pa = d.ptapply.split(':'), pb = t; pb.disabled = true;
+      Store.points.apply(pa[0], pa[1]).then(function (res) {
+        var st = res && res.status;
+        if (st === 'applied') { delete PREADY[pa[1]]; PTS.month = null; PTS.at = 0; toast(L('Added to the payroll line.', 'اتضافت على الراتب.')); return load().then(function () { payrollSheet(); }); }
+        pb.disabled = false;
+        toast(st === 'already' ? L('Already added.', 'متضافه قبل كده.') : L('No band covers these points.', 'مفيش شريحة بتنطبق على النقاط دي.'));
+      }).catch(function (e) { pb.disabled = false; toast(failMsg(e)); });
+    }
     else if (d.nref) { closeSheet(); goto(ORDER.indexOf(d.nref)); }
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
