@@ -925,7 +925,7 @@ V.attend = function () {
       leave_approved: L('Approved leave', 'إجازة معتمدة'), manual: L('Manual adjustment', 'تعديل يدوي') }[ev] || ev;
   }
   function ptsTeam() { return profiles.filter(function (p) { return p.role !== 'admin' && !p.disabled_at; }); }
-  function ptsDay(ts) { try { return new Date(ts).toLocaleDateString(I18N.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: '2-digit', month: '2-digit' }); } catch (e) { return ''; } }
+  function ptsDay(ts) { var d = new Date(ts); if (isNaN(d.getTime())) return ''; return ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2); }
   function ptsSigned(n) { n = Number(n || 0); return (n > 0 ? '+' : n < 0 ? '-' : '') + Math.abs(n); }
   function ptsMonthNav() {
     var next = monthShift(ptsMonth, 1) > ymd(new Date()).slice(0, 7);
@@ -1124,14 +1124,14 @@ V.attend = function () {
     var rd = PREADY[payMonth];
     if (rd === undefined) return '';
     var band = rd.filter(function (r) { return r.band_label; });
-    if (!band.length) return '<h2>' + L('This month\'s points', 'نقاط الشهر') + '</h2><p class="sub">' + L('Nobody lands in a band this month.', 'محدش وقع في شريحة الشهر ده.') + '</p>';
-    return '<h2>' + L('This month\'s points', 'نقاط الشهر') + '</h2>' + band.map(function (r) {
+    if (!band.length) return '<h2 class="ptsh">' + L('This month\'s points', 'نقاط الشهر') + '</h2><p class="sub">' + L('Nobody lands in a band this month.', 'محدش وقع في شريحة الشهر ده.') + '</p>';
+    return '<h2 class="ptsh">' + L('This month\'s points', 'نقاط الشهر') + '</h2>' + band.map(function (r) {
       var p = profiles.filter(function (x) { return x.id === r.user_id; })[0] || { name: '?' };
       var amt = (r.kind === 'deduction' ? '- ' : '+ ') + money(r.amount);
-      return '<div class="card"><div class="row"><b>' + esc(p.name || p.email) + '</b><span dir="ltr">' + ptsSigned(r.pts) + '</span></div>' +
-        '<small style="color:var(--ash)">' + esc(r.band_label) + ' · ' + amt + '</small>' +
-        (r.applied ? '<p class="m" style="color:var(--ash);margin:8px 0 0">' + L('On the payroll line already', 'متضافه على الراتب خلاص') + '</p>'
-          : '<button class="btn" data-ptapply="' + r.user_id + ':' + payMonth + '" style="margin-top:10px">' + L('Approve and add to payroll', 'وافق وضيفها للراتب') + '</button>') + '</div>';
+      return '<div class="card"><div class="row"><b>' + esc(p.name || p.email) + '</b><span class="pnum">' + ptsSigned(r.pts) + '</span></div>' +
+        '<div style="color:var(--ash);font-size:13px;margin-top:6px">' + esc(r.band_label) + ' · ' + amt + '</div>' +
+        (r.applied ? '<p style="color:var(--ash);margin:10px 0 0;font-size:13px">' + L('On the payroll line already', 'متضافه على الراتب خلاص') + '</p>'
+          : '<button class="btn" data-ptapply="' + r.user_id + ':' + payMonth + '" style="display:block;width:100%;margin-top:12px">' + L('Approve and add to payroll', 'وافق وضيفها للراتب') + '</button>') + '</div>';
     }).join('');
   }
 
