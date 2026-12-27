@@ -3,7 +3,7 @@
   'use strict';
   var D = {
     ar: {
-      inbox: 'الصندوق',
+      inbox: 'الصندوق', history: 'السجل',
       'f.client': 'العميل', 'cl.members': 'الفريق على العميل', 'cl.manage': 'اختار الفريق', 'cl.tasks': 'Tasks', 'cl.addtask': 'ضيف Task', 'cl.nomem': 'لسه محدش متعيّن.', 'cl.notask': 'مفيش Tasks لسه.', 'team.of': 'التيم', 'team.production': 'الإنتاج', 'team.editing': 'المونتاج', 'team.design': 'التصميم', 'team.social': 'السوشيال ميديا', 'team.none': 'من غير تيم', 'prof.clients': 'العملاء', 'cal.h': 'مين في إجازة', 'cal.none': 'محدش في إجازة اليوم ده.', 'cal.pending': 'مستني', 'cl.people': 'أفراد', 'cl.open': 'مفتوحة', 'cl.done': 'خلصت', 'none.client': 'من غير عميل',
       app: 'Shadows', tag: 'WE MOVE IN SILENCE.', loading: 'ثانية واحدة…',
       'auth.in': 'دخول', 'auth.up': 'حساب جديد', 'auth.email': 'الإيميل', 'auth.pw': 'كلمة السر', 'auth.name': 'اسمك',
@@ -15,7 +15,7 @@
       'demo.bar': 'نسخة تجريبية: البيانات على جهازك بس', 'demo.reset': 'امسح وابدأ من جديد',
       expenses: 'المصروفات', assets: 'الملفات', 'new.expense': 'طلب مصروف', 'new.asset': 'ملف جديد', 'e.kind': 'النوع', 'e.expense': 'مصروف', 'e.advance': 'سلفة', 'e.amount': 'المبلغ (جنيه)', 'e.note': 'التفاصيل', 'e.intro': 'مصروفات وسلف الفريق. الطلب بيوصل للإدارة.', 'e.cur': 'ج.م', 'ls.settled': 'اتسوّت', 'e.settle': 'تمت التسوية', 'n.expense_req': 'طلب مصروف', 'n.expense_decided': 'قرار على طلب المصروف', 'd.expense': 'مصروف', 'e.badamt': 'اكتب مبلغ صحيح',
       'a.scope': 'الفئة', 'a.company': 'ملفات الشركة', 'a.client': 'ملفات العملاء', 'a.name': 'الاسم', 'a.url': 'الرابط', 'a.client.pick': 'العميل', 'a.adminonly': 'ملفات الشركة للإدارة فقط.', 'a.open': 'فتح', 'a.intro': 'روابط الملفات المهمة. ملفات الشركة للإدارة بس.', 'a.badurl': 'اكتب الاسم والرابط (https://)',
-      home: 'Dashboard', tasks: 'Tasks', attend: 'الحضور', leaves: 'الإجازات', clients: 'Clients', resign: 'الاستقالات', me: 'حسابي', points: 'النقاط',
+      home: 'الرئيسية', tasks: 'المهام', attend: 'الحضور', leaves: 'الإجازات', clients: 'العملاء', resign: 'الاستقالات', me: 'حسابي', points: 'النقاط',
       'att.checkin': 'سجّل حضور', 'att.checkout': 'سجّل انصراف', 'att.out': 'مش مسجّل حضور دلوقتي', 'att.since': 'حاضر من', 'att.now': 'الموجودين دلوقتي', 'att.hist': 'السجل', 'att.in': 'موجود', 'att.hi': 'اتسجل حضورك', 'att.bye': 'اتسجل انصرافك', 'hrs': 'س',
       'staff': 'الموظفين', 'salary': 'راتبي', 'materials': 'ملفات العملاء', 'chat': 'المحادثة', 'n.chat': 'بعتلك رسالة', 'bell': 'الإشعارات', 'n.task_assigned': 'اتعيّنت لك Task', 'n.task_team': 'اتعيّن Task للفريق', 'n.task_moved': 'اتحوّل لك Task', 'n.task_done': 'خلّص Task', 'n.task_comment': 'علّق على Task', 'n.leave_req': 'طلب إجازة', 'n.resign_req': 'قدّم استقالة', 'n.leave_decided': 'قرار على طلب إجازتك', 'n.resign_decided': 'قرار على استقالتك', 'n.markread': 'علّم الكل كمقروء',
       'overdue': 'متأخرة', 'soon': 'قربت', 'attn': 'محتاجة انتباه', 'prof.open': 'الملف الشخصي', 'prof.done': 'اتنجزت', 'prof.open2': 'مفتوحة', 'prof.late': 'متأخرة', 'prof.att': 'حضور آخر 30 يوم', 'prof.hours': 'ساعات', 'prof.days': 'يوم حضور', 'prof.tasks': 'آخر Tasks خلصت', 'prof.leave': 'رصيد الإجازات',
@@ -46,7 +46,7 @@
       'balance.of': 'متبقي من', 'used': 'تم استخدامها', 'offline': 'مفيش إنترنت'
     },
     en: {
-      inbox: 'Inbox',
+      inbox: 'Inbox', history: 'History',
       'f.client': 'Client', 'cl.members': 'Team on this client', 'cl.manage': 'Choose team', 'cl.tasks': 'Tasks', 'cl.addtask': 'Add Task', 'cl.nomem': 'Nobody assigned yet.', 'cl.notask': 'No Tasks yet.', 'team.of': 'Team', 'team.production': 'Production', 'team.editing': 'Editing', 'team.design': 'Design', 'team.social': 'Social media', 'team.none': 'No team', 'prof.clients': 'Clients', 'cal.h': 'Who is off', 'cal.none': 'Nobody is off this day.', 'cal.pending': 'pending', 'cl.people': 'people', 'cl.open': 'open', 'cl.done': 'Done', 'none.client': 'No client',
       app: 'Shadows', tag: 'WE MOVE IN SILENCE.', loading: 'One moment…',
       'auth.in': 'Sign in', 'auth.up': 'New account', 'auth.email': 'Email', 'auth.pw': 'Password', 'auth.name': 'Your name',

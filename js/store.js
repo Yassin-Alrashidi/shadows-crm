@@ -743,6 +743,27 @@
       var u = demo.users(); u.forEach(function (x) { if (x.id === id) x.team = team; }); demo.saveUsers(u);
     },
     resetDemo: function () { Object.keys(LS).filter(function (k) { return k.indexOf('crm.') === 0; }).forEach(function (k) { LS.removeItem(k); }); },
+    /* v153: an admin's add or take goes into the manual ledger the database already has, so the ranking
+       moves the moment the row exists. kind 'manual', category 'execution', signed points, month in Cairo. */
+    addManualPoints: async function (userId, points, reason, month) {
+      return Store.insert('point_entries', { user_id: userId, points: points, kind: 'manual', category: 'execution', reason: reason, month: month, created_by: (me && me.id) || null });
+    },
+    /* the history log is paged on purpose: it only ever loads a window, and only when asked */
+    auditPage: async function (offset, limit, kind, actor, q) {
+      var n = Math.max(1, Math.min(100, limit || 25)), off = Math.max(0, offset || 0);
+      if (!live) return demo.t('audit_log').slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); }).slice(off, off + n);
+      var url = '/rest/v1/audit_log?select=*&order=at.desc&limit=' + n + '&offset=' + off;
+      if (kind) url += '&table_name=eq.' + encodeURIComponent(kind);
+      if (actor) url += '&actor=eq.' + encodeURIComponent(actor);
+      /* v154: the search reads the label as well as the trigger's summary, so an Arabic word finds a
+         row whose summary is English. Every key here is one the line itself can print. */
+      if (q) {
+        var needle = encodeURIComponent('*' + q + '*'), or = ['summary.ilike.' + needle];
+        ['audit_label', 'name', 'title', 'description', 'note', 'reason', 'full_name', 'file_name'].forEach(function (k) { or.push('diff->>' + k + '.ilike.' + needle); });
+        url += '&or=(' + or.join(',') + ')';
+      }
+      return api(url, {});
+    },
     points: {
       settings: function () {
         if (live) return remote.list('point_settings').then(function (r) { return (r && r[0]) || null; });

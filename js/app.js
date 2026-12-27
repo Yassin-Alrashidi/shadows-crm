@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '152';
+  var BUILD = '154';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   /* one number, two digits: 01 to 09, then 10, 11 — never 010 */
   function pad2(n) { n = Math.max(0, Math.floor(Number(n) || 0)); return n < 10 ? '0' + n : String(n); }
@@ -190,7 +190,7 @@
     if (bc) h += '<div class="bc' + (bc.urgent ? ' urgent' : '') + '"><span class="stamp bcs">' + (bc.urgent ? T('bc.urgent') : T('bc.h')) + '</span><div class="l">' + T('bc.h') + (bc.urgent ? ' · ' + T('bc.urgent') : '') + '</div><div>' + esc(bc.body) + '</div><small style="color:var(--ash)">' + esc(nameOf(bc.from_user)) + ' · ' + I18N.ago(bc.created_at) + '</small></div>';
     if (bc && bc.alert && isMgr()) { var ak = ackStat(bc); h += '<button class="item" data-ackview="' + bc.id + '" style="margin:0 0 12px"><div class="t">' + L('Alert seen by ', 'التنبيه اتشاف من ') + '<span dir="ltr">' + ak.seen.length + ' / ' + ak.all.length + '</span></div></button>'; }
     var ws = weekStar();
-    if (ws) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + ' · ' + L('automatic', 'تلقائي') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(ws.user_id)) + ' ' + OWLM + '</div><small style="color:var(--ash)">' + L(starScore(ws) + ' points this week', starScore(ws) + ' ' + arPts(starScore(ws)) + ' الأسبوع ده') + '</small></div></div>';
+    if (ws) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + ' · ' + L('automatic', 'تلقائي') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(ws.user_id)) + ' ' + OWLM + '</div><small style="color:var(--ash)">' + L(starScore(ws) + ' points this week', arPts(starScore(ws)) + ' الأسبوع ده') + '</small></div></div>';
     else if (st) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(st.user_id)) + ' ' + OWLM + '</div></div></div>';
     if (isMgr()) h += '<div class="acts" style="margin:0 0 12px"><button class="btn" data-act="bcast">' + T('bc.new') + '</button></div>';
     if (me.role === 'admin' && D.broadcasts.length) h += '<div class="acts" style="margin:0 0 12px"><button class="btn ghost danger" data-act="clr:broadcasts">' + L('Clear broadcasts', 'مسح النداءات') + '</button></div>';
@@ -278,7 +278,9 @@
   /* v144: one definition of what a person's board holds, and one of what is still open on it.
      The dashboard number and the tasks list both come from these, so they cannot disagree about
      the same task: a team task (assigned_to null, team true) is on every teammate's board. */
-  function taskMine(t) { return !!(t && (t.assigned_to === me.id || t.team || t.created_by === me.id)); }
+  /* v154: "mine" is work that is mine: assigned to me, or belonging to my team.
+     Who created the task does not make it mine — an admin creates almost every task. */
+  function taskMine(t) { return !!(t && (t.assigned_to === me.id || (t.team && me.team && t.team === me.team))); }
   function taskOpenMine(t) { return !!(t && t.status !== 'done' && taskMine(t)); }
   var OWLM = '<svg class="owlm" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 5l5 3 4-2 4 2 5-3-1 8-4 7h-8l-4-7z" fill="#e11827"/><circle cx="9" cy="11" r="2.2" fill="#060608"/><circle cx="15" cy="11" r="2.2" fill="#060608"/></svg>';
   function wave(seed) { var w = document.createElement('div'), s = 0, i, h = ''; w.className = 'wv'; String(seed).split('').forEach(function (c) { s = (s * 31 + c.charCodeAt(0)) % 9973; });
@@ -577,7 +579,7 @@
     var lvB = (lv.slice(0, 6).map(function (l) { return '<button class="item" data-leave="' + l.id + '"><div class="t">' + T('lt.' + l.type) + ' · ' + (l.days || 0) + ' ' + L('d', 'يوم') + '</div><div class="m">' + pill(l.status, T('ls.' + l.status)) + '<span>' + I18N.date(l.start_date) + '</span></div></button>'; }).join('') + rs.slice(0, 3).map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + L('Resignation · last day ', 'استقالة · آخر يوم ') + I18N.date(r.last_day) + '</div><div class="m">' + pill(r.status, T('ls.' + r.status)) + '</div></div>'; }).join('')) || empty;
     openSheet('<h2>' + esc(p.name || p.email) + (leadsTeam(uid) ? ' ' + leadChip(uid) : '') + '</h2><p class="sub">' + [specText(p), p.job_title, teamKnown(p.team) ? teamLabel(p.team) : '', T('role.' + p.role)].filter(Boolean).map(esc).join(' · ') + (p.disabled_at ? ' · ' + esc(T('dis.on')) : '') + '</p>' +
       '<div class="two3" style="margin:0 0 12px"><div class="kpi"><b>' + open.length + '</b><span>' + T('prof.open2') + '</span></div><div class="kpi red"><b>' + late.length + '</b><span>' + T('prof.late') + '</span></div><div class="kpi"><b>' + Object.keys(days).length + '</b><span>' + T('prof.days') + '</span></div></div>' +
-      '<div class="acts" style="margin:0 0 14px"><button class="btn" data-snt="' + uid + '">' + L('Send a task', 'ابعت Task') + '</button><button class="btn ghost" data-prof="' + uid + '">' + L('Profile and access', 'البروفايل والصلاحيات') + '</button></div>' +
+      '<div class="acts" style="margin:0 0 14px"><button class="btn" data-adj="' + uid + '">' + L('Points', 'النقاط') + '</button><button class="btn" data-snt="' + uid + '">' + L('Send a task', 'ابعت Task') + '</button><button class="btn ghost" data-prof="' + uid + '">' + L('Profile and access', 'البروفايل والصلاحيات') + '</button></div>' +
       sec('tasks', L('Tasks', 'المهام'), mine.length, tasksB) + sec('money', L('Money', 'الفلوس'), pr ? money(netOf(pr)) : ex.length, moneyB) + sec('att', T('prof.att'), att.length, attB) + sec('lv', L('Leaves and requests', 'الإجازات والطلبات'), Math.max(0, tot - used) + '/' + tot, lvB) +
       (SQL22 ? devBlock(p) : '<p class="m" style="color:var(--mut);margin-top:14px">' + L('The development record needs the activation step first.', 'سجل التطوير محتاج خطوة التفعيل الأول.') + '</p>') +
       (NOTES_LIVE ? '<h2>' + L('Private note', 'ملاحظة خاصة') + '</h2><p class="sub">' + L('Only the admins see this.', 'الأدمن بس اللي بيشوفها.') + '</p><label class="fld"><textarea id="anote" rows="3" maxlength="2000" placeholder="' + L('Anything worth remembering about ', 'أي حاجة تستاهل تتفتكر عن ') + esc(p.name || '') + '">' + esc(((D.staff_notes || []).filter(function (x) { return x.user_id === uid; })[0] || {}).note || '') + '</textarea></label><button class="btn" id="anotesave" style="margin-top:8px">' + T('save') + '</button>' : '<p class="m" style="color:var(--mut);margin-top:14px">' + L('Private notes need the activation step first.', 'الملاحظات الخاصة محتاجة خطوة التفعيل الأول.') + '</p>'));
@@ -759,7 +761,7 @@ function teamsSheet() {
     attpresent: ['Nobody has checked in for this day.', 'محدش سجّل حضوره في اليوم ده.'],
     attabsent: ['Everyone checked in.', 'كله سجّل حضوره.'],
     atthist: ['No check-ins on your record yet.', 'مفيش حضور متسجل في سجلك لسه.'] }[kind || ORDER[cur] || 'home']; return m ? L(m[0], m[1]) : T('none'); }
-  var ENNAME = { inbox: 'INBOX', staff: 'EMPLOYEES', expenses: 'EXPENSES', salary: 'SALARY', points: 'POINTS', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', materials: 'MATERIALS', chat: 'CHAT', resign: 'RESIGNATIONS', me: 'PROFILE' };
+  var ENNAME = { inbox: 'INBOX', staff: 'EMPLOYEES', history: 'HISTORY', expenses: 'EXPENSES', salary: 'SALARY', points: 'POINTS', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', materials: 'MATERIALS', chat: 'CHAT', resign: 'RESIGNATIONS', me: 'PROFILE' };
   var V = {};
   V.staff = staffView;
   /* قسم «الصندوق»: موديول مستقل بيرسم جوه العنصر ده (js/inbox.core.js + js/inbox.ui.js) */
@@ -776,7 +778,7 @@ function teamsSheet() {
       '<div class="kpi red"><b>' + (isMgr() ? need : myOpen) + '</b><span>' + (isMgr() ? T('k.pending') : T('k.tasks')) + '</span></div>' +
       '<div class="kpi"><b>' + (isMgr() ? allOpen : pend) + '</b><span>' + (isMgr() ? T('k.tasks') : T('k.leaves')) + '</span></div>' +
       '<div class="kpi"><b>' + act + '</b><span>' + T('k.clients') + '</span></div>' +
-      '<div class="kpi"><b>' + left + '</b><span>' + T('k.balance') + ' (' + T('days') + ')</span></div></div>' + (isMgr() ? (function () { var t2 = attToday(); return '<button class="item row" data-act="attday" style="margin:0 0 14px"><div class="t">' + L('Today at work', 'النهاردة في الشغل') + '</div><div class="m"><span>' + L('Present ', 'حاضر ') + t2.present.length + '</span><span>' + L('Late ', 'متأخر ') + t2.late.length + '</span><span>' + L('Absent ', 'غايب ') + t2.absent.length + '</span></div></button>'; })() : '');
+      '<div class="kpi"><b>' + left + '</b><span>' + T('k.balance') + ' (' + T('days') + ')</span></div></div>' + (isMgr() ? (function () { var t2 = attToday(); return '<button class="item row" data-act="attday" style="margin:0 0 14px"><div class="t">' + L('Today at work', 'النهاردة في الشغل') + '<div class="m"><span>' + L('Present ', 'حاضر ') + t2.present.length + (t2.late.length ? ' (' + L(t2.late.length + ' late', t2.late.length + ' منهم متأخر') + ')' : '') + '</span><span>' + L('Absent ', 'غايب ') + t2.absent.length + '</span></div></button>'; })() : '');
     var ev = [];
     D.tasks.forEach(function (t) { if (isMgr() || t.assigned_to === me.id || t.created_by === me.id) ev.push({ at: t.created_at, p: 'tasks', txt: t.title, who: t.assigned_to || t.created_by, st: t.status, k: 'st.' }); });
     D.leaves.forEach(function (l) { if (isMgr() || l.user_id === me.id) ev.push({ at: l.created_at, p: 'leaves', txt: T('lt.' + l.type) + ' · ' + l.days + ' ' + (I18N.lang === 'ar' ? T('dayn') : (Number(l.days) === 1 ? 'day' : 'days')), who: l.user_id, st: l.status, k: 'ls.' }); });
@@ -830,7 +832,7 @@ function teamsSheet() {
   /* one card's markup, so the board can paint the first screenful and fill the rest after paint */
   function taskCard(t) {
     var late = isLate(t), soon = isSoon(t);
-    return '<button class="item note ' + (late ? 'nr' : t.status === 'done' ? 'ng' : t.status === 'in_progress' ? 'nb2' : 'ny') + '" data-task="' + t.id + '"><div class="t">' + esc(t.title) + '</div>' + (t.description ? '<p class="nd">' + esc(String(t.description).slice(0, 70)) + '</p>' : '') + '<div class="m">' + pill(t.status, T('st.' + t.status)) + (t.points_value != null ? '<span class="pill pnum" dir="ltr">+' + Number(t.points_value) + '</span>' : '') + (late ? pill('urgent', T('overdue')) : soon ? pill('high', T('soon')) : '') + taskDurationLabel(t) + ckChip(t) + '</div>' + (t.client_id || (isMgr() && scope === 'all' && t.assigned_to) ? '<div class="nf">' + (t.client_id ? clientChip(t.client_id) : '') + (isMgr() && scope === 'all' && t.assigned_to ? '<span>' + esc((nameOf(t.assigned_to) || '').split(' ')[0]) + '</span>' : '') + '</div>' : '') + '</button>';
+    return '<button class="item note ' + (late ? 'nr' : t.status === 'done' ? 'ng' : t.status === 'in_progress' ? 'nb2' : 'ny') + '" data-task="' + t.id + '"><div class="t">' + esc(t.title) + '</div>' + (t.description ? '<p class="nd">' + esc(String(t.description).slice(0, 70)) + '</p>' : '') + '<div class="m">' + pill(t.status, T('st.' + t.status)) + (t.points_value != null ? '<span class="pill pnum" dir="ltr">+' + Number(t.points_value) + '</span>' : '') + (late ? pill('urgent', T('overdue')) : soon ? pill('high', T('soon')) : '') + taskDurationLabel(t) + ckChip(t) + chgTag(t) + '</div>' + (t.client_id || (isMgr() && scope === 'all' && t.assigned_to) ? '<div class="nf">' + (t.client_id ? clientChip(t.client_id) : '') + (isMgr() && scope === 'all' && t.assigned_to ? '<span>' + esc((nameOf(t.assigned_to) || '').split(' ')[0]) + '</span>' : '') + '</div>' : '') + '</button>';
   }
   V.tasks = function () {
     var rows = D.tasks.filter(function (t) { return (isMgr() && scope === 'all') || taskMine(t); }).filter(function (t) { return filters.tasks === 'all' || t.status === filters.tasks; });
@@ -983,14 +985,14 @@ V.attend = function () {
     var rows = mineOrAll(D.leaves).filter(function (l) { return filters.leaves === 'all' || l.status === filters.leaves; });
     h += '<h2>' + T('cal.h') + '</h2>' + leaveCal() + '<h2>' + T('leaves') + '</h2>';
     h += scopeBar() + chipBar('leaves', ['pending', 'approved', 'rejected', 'cancelled'], 'ls.');
-    h += rows.length ? rows.map(function (l) { return '<button class="item" data-leave="' + l.id + '"><div class="t">' + T('lt.' + l.type) + ' · ' + l.days + ' ' + (I18N.lang === 'ar' ? T('dayn') : (Number(l.days) === 1 ? 'day' : 'days')) + '</div><div class="m">' + pill(l.status, T('ls.' + l.status)) + '<span dir="ltr">' + I18N.date(l.start_date) + ' → ' + I18N.date(l.end_date) + '</span>' + (scope === 'all' && isMgr() ? '<span>' + esc(nameOf(l.user_id)) + '</span>' : '') + '</div></button>'; }).join('') : EMPTY();
+    h += rows.length ? rows.map(function (l) { return '<button class="item" data-leave="' + l.id + '"><div class="t">' + T('lt.' + l.type) + ' · ' + l.days + ' ' + (I18N.lang === 'ar' ? T('dayn') : (Number(l.days) === 1 ? 'day' : 'days')) + '</div><div class="m">' + pill(l.status, T('ls.' + l.status)) + '<span dir="ltr">' + I18N.date(l.start_date) + ' → ' + I18N.date(l.end_date) + '</span>' + (scope === 'all' && isMgr() ? '<span>' + esc(nameOf(l.user_id)) + '</span>' : '') + chgTag(l) + '</div></button>'; }).join('') : EMPTY();
     return h;
   };
   V.clients = function () {
     var q = filters.q.toLowerCase();
     var rows = D.clients.filter(function (c) { return (filters.clients === 'all' || c.status === filters.clients) && (!q || [c.name, c.contact, c.phone, c.email].join(' ').toLowerCase().indexOf(q) > -1); });
     var h = '<h1>' + T('clients') + '</h1><input id="q" type="search" placeholder="' + T('search') + '" value="' + esc(filters.q) + '" style="margin-bottom:10px">' + chipBar('clients', ['lead', 'active', 'paused', 'closed'], 'cs.');
-    h += rows.length ? rows.map(function (c) { return '<button class="item" data-client="' + c.id + '"><div class="t">' + esc(c.name) + '</div><div class="m">' + pill(c.status, T('cs.' + c.status)) + (c.contact ? '<span>' + esc(c.contact) + '</span>' : '') + (c.phone ? '<span dir="ltr">' + esc(c.phone) + '</span>' : '') + '</div><div class="cmeta"><div class="avs">' + membersOf(c.id).slice(0, 5).map(avatar).join('') + '</div><span>' + openLbl(D.tasks.filter(function (t) { return t.client_id === c.id && t.status !== 'done'; }).length) + '</span></div></button>'; }).join('') : EMPTY();
+    h += rows.length ? rows.map(function (c) { return '<button class="item" data-client="' + c.id + '"><div class="t">' + esc(c.name) + '</div><div class="m">' + pill(c.status, T('cs.' + c.status)) + (c.contact ? '<span>' + esc(c.contact) + '</span>' : '') + (c.phone ? '<span dir="ltr">' + esc(c.phone) + '</span>' : '') + chgTag(c) + '</div><div class="cmeta"><div class="avs">' + membersOf(c.id).slice(0, 5).map(avatar).join('') + '</div><span>' + openLbl(D.tasks.filter(function (t) { return t.client_id === c.id && t.status !== 'done'; }).length) + '</span></div></button>'; }).join('') : EMPTY();
     return h;
   };
 
@@ -1215,7 +1217,7 @@ V.attend = function () {
     var rows = mineOrAll(D.resignations);
     var h = '<h1>' + T('resign') + '</h1><p class="sub">' + T('resign.intro') + '</p>' + scopeBar();
     h += '<button class="btn" data-new="resign" style="margin-bottom:14px">' + T('new.resign') + '</button>';
-    h += rows.length ? rows.map(function (r) { return '<button class="item" data-resign="' + r.id + '"><div class="t">' + T('resign.last') + ': ' + I18N.date(r.last_day) + '</div><div class="m">' + pill(r.status, T('rs.' + r.status)) + '<span>' + esc(nameOf(r.user_id)) + '</span><span>' + I18N.ago(r.created_at) + '</span></div></button>'; }).join('') : EMPTY();
+    h += rows.length ? rows.map(function (r) { return '<button class="item" data-resign="' + r.id + '"><div class="t">' + T('resign.last') + ': ' + I18N.date(r.last_day) + '</div><div class="m">' + pill(r.status, T('rs.' + r.status)) + '<span>' + esc(nameOf(r.user_id)) + '</span><span>' + I18N.ago(r.created_at) + '</span>' + chgTag(r) + '</div></button>'; }).join('') : EMPTY();
     return h;
   };
   /* ---------- global search and CSV export ---------- */
@@ -1301,6 +1303,8 @@ V.attend = function () {
   var ptsMonth = ymd(new Date()).slice(0, 7);
   var PTS = { month: null, at: 0, me: null, board: [], ledger: [], summary: [], rules: [], entries: [], settings: null, busy: false, err: '' };
   var PTS_COLS = false;   /* the round20 task columns (value + duration) are in the database */
+  /* the live point_rules check constraint allows these five and nothing else: a task event is refused
+     by the database (23514), and task points come from the task's own points_value, not from a rule */
   var PTS_EV = ['att_on_time', 'att_late', 'att_late_grace', 'att_absent', 'suggestion'];
   function ptsEvName(ev) {
     return {
@@ -1600,7 +1604,8 @@ V.attend = function () {
     if (!r) return;
     openSheet('<h2>' + (id === 'new' ? L('New rule', 'قاعدة جديدة') : L('Edit rule', 'تعديل القاعدة')) + '</h2>' +
       '<label class="fld"><span>' + L('Name', 'الاسم') + '</span><input id="prn" maxlength="60" autocomplete="off" value="' + esc(r.name || '') + '"></label>' +
-      '<label class="fld"><span>' + L('Event', 'الحدث') + '</span><select id="pre">' + PTS_EV.map(function (e) { return '<option value="' + e + '"' + (e === r.event ? ' selected' : '') + '>' + esc(ptsEvName(e)) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="fld"><span>' + L('Event', 'الحدث') + '</span><select id="pre">' + (PTS_EV.indexOf(r.event) < 0 && r.event ? [r.event].concat(PTS_EV) : PTS_EV).map(function (e) { return '<option value="' + e + '"' + (e === r.event ? ' selected' : '') + '>' + esc(ptsEvName(e)) + '</option>'; }).join('') + '</select></label>' +
+      (r.event && PTS_EV.indexOf(r.event) < 0 ? '<p class="m" style="color:var(--ash);margin:-6px 0 12px">' + L('This rule runs on an event this screen does not list. It is kept as it is unless you change it.', 'القاعدة دي شغالة على حدث الشاشة دي مش بتعرضه. هيفضل زي ما هو إلا لو انت غيّرته.') + '</p>' : '') +
       '<label class="fld"><span>' + L('Points (negative takes away)', 'النقاط (بالسالب بخصم)') + '</span><input id="prp" type="number" inputmode="numeric" dir="ltr" value="' + Number(r.points || 0) + '"></label>' +
       '<label class="row" style="justify-content:flex-start;margin:0 0 14px"><input type="checkbox" id="pra" style="width:auto"' + (r.active ? ' checked' : '') + '> ' + L('Active', 'مفعّلة') + '</label>' +
       '<p class="err" id="ferr"></p><button class="btn big" id="ok">' + T('save') + '</button>');
@@ -1609,8 +1614,13 @@ V.attend = function () {
       if (!nm) { $('#ferr').textContent = L('Give the rule a name.', 'اكتب اسم للقاعدة.'); return; }
       if (isNaN(pv) || pv < -100 || pv > 100) { $('#ferr').textContent = L('Points go from -100 to 100.', 'النقاط من -100 لـ 100.'); return; }
       var row = { name: nm.slice(0, 60), event: ev, points: pv, active: act };
-      var ok = await ptsAct(function () { return id === 'new' ? Store.insert('point_rules', row) : Store.update('point_rules', id, row); }, 'saved');
-      if (ok) ptsRulesSheet();
+      try {
+        var ok = await ptsAct(function () { return id === 'new' ? Store.insert('point_rules', row) : Store.update('point_rules', id, row); }, 'saved');
+        if (ok) ptsRulesSheet();
+      } catch (x) {
+        var bad = /check constraint|violates|22P02|23514/i.test(String((x && x.message) || x));
+        $('#ferr').textContent = bad ? L('The database does not accept this event yet. It needs the round that allows it.', 'قاعدة البيانات لسه مش بتقبل الحدث ده. محتاجة الـ round اللي بيسمح بيه.') : failMsg(x);
+      }
     };
   }
   function ptsRuleDelete(id) {
@@ -1648,6 +1658,140 @@ V.attend = function () {
       if (ok) closeSheet();
     };
   }
+
+  /* ---------- v153: an admin's points adjustment, and the history screen ---------- */
+  var ADJ = { uid: '', busy: false };
+  /* the person's own manual entries, out of the ledger the points page already holds for admins */
+  function adjList(uid) {
+    var box = $('#ajlist'); if (!box) return;
+    var rows = (PTS.entries || []).filter(function (r) { return r.user_id === uid && r.kind === 'manual'; })
+      .sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }).slice(0, 8);
+    box.innerHTML = rows.length ? rows.map(function (r) {
+      var d = Number(r.points) || 0;
+      return '<div class="item" style="cursor:default"><div class="t">' + (d > 0 ? '+' : '') + d + ' · ' + esc(r.reason || '') + '</div><div class="m"><span>' + esc(nameOf(r.created_by || r.actor)) + '</span><span>' + I18N.date(r.created_at) + '</span><span>' + I18N.ago(r.created_at) + '</span></div></div>';
+    }).join('') : '<p class="sub">' + L('No manual changes yet.', 'مفيش تعديلات يدوية لسه.') + '</p>';
+  }
+  function adjSheet(uid) {
+    if (!isAdm()) return;
+    var team = ptsTeam().filter(function (p) { return p.role !== 'admin'; });
+    if (!team.length) { toast(L('No one on the team yet.', 'مفيش حد في الفريق لسه.')); return; }
+    ADJ.uid = uid || (team[0] && team[0].id) || '';
+    openSheet('<h2>' + L('Add or take points', 'زوّد أو اخصم') + '</h2>' +
+      '<p class="sub">' + L('It goes into the same points ledger as everything else, with your name and the reason, and the ranking moves at once. A mistake is fixed by a second entry, never by editing the first.', 'بيتسجل في نفس سجل النقاط بتاع كل حاجة، باسمك والسبب، والترتيب بيتحرك على طول. الغلط بيتصلح بقيد تاني، مش بتعديل الأول.') + '</p>' +
+      '<label class="fld"><span>' + L('For whom', 'لمين') + '</span><select id="aju">' + team.map(function (p) { return '<option value="' + p.id + '"' + (p.id === ADJ.uid ? ' selected' : '') + '>' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="two"><label class="fld"><span>' + L('Points (how many)', 'عدد النقاط') + '</span><input id="ajn" type="number" inputmode="numeric" dir="ltr" min="1" max="1000" placeholder="10"></label>' +
+      '<label class="fld"><span>' + L('Add or take', 'زيادة ولا خصم') + '</span><select id="ajd"><option value="1">' + L('Add', 'زيادة') + '</option><option value="-1">' + L('Take', 'خصم') + '</option></select></label></div>' +
+      '<label class="fld"><span>' + L('Reason (required)', 'السبب (إلزامي)') + '</span><textarea id="ajr" maxlength="300" placeholder="' + L('What it was for', 'اتحسبت على إيه') + '"></textarea></label>' +
+      '<p class="err" id="ajerr"></p><button class="btn big" id="ajok">' + T('save') + '</button>' +
+      '<h2 style="margin-top:20px">' + L('Recent changes', 'آخر التعديلات') + '</h2><div id="ajlist"><p class="sub">' + L('Loading…', 'بيحمّل…') + '</p></div>');
+    adjList(ADJ.uid);
+    $('#aju').onchange = function () { ADJ.uid = this.value; adjList(ADJ.uid); };
+    $('#ajok').onclick = async function () {
+      var u = $('#aju').value, n = parseInt($('#ajn').value, 10), dir = +$('#ajd').value, rs = $('#ajr').value.replace(/\s+/g, ' ').trim(), err = $('#ajerr');
+      err.textContent = '';
+      if (!u) { err.textContent = L('Pick a person.', 'اختار حد.'); return; }
+      if (!n || n < 1) { err.textContent = L('Write how many points.', 'اكتب عدد النقاط.'); return; }
+      if (n > 1000) { err.textContent = L('That is too many points at once.', 'النقاط كتير أوي مرة واحدة.'); return; }
+      if (rs.length < 3) { err.textContent = L('The reason is required.', 'السبب إلزامي.'); return; }
+      var btn = $('#ajok'); btn.disabled = true;
+      try {
+        /* the month is the current month in Cairo, not whatever month the points page happens to show */
+        await Store.addManualPoints(u, dir * n, rs.slice(0, 300), cairoDay(Date.now()).slice(0, 7));
+        $('#ajn').value = ''; $('#ajr').value = '';
+        toast(T('saved'));
+        PTS.month = null; await load(); await ptsReload(); adjList(u);
+      } catch (x) {
+        var need = /could not find|does not exist|schema cache|404/i.test(String((x && x.message) || x));
+        err.textContent = need ? L('The database needs the round that adds this first.', 'قاعدة البيانات محتاجة الـ round اللي بيضيف ده الأول.') : failMsg(x);
+      }
+      btn.disabled = false;
+    };
+  }
+
+  /* the history screen: admin only, paged, and it only reads when the page is opened */
+  var AUD = { rows: [], off: 0, more: false, busy: false, kind: '', actor: '', q: '', err: '', loaded: false };
+  var AUD_KINDS = [['', 'All', 'الكل'], ['tasks', 'Tasks', 'المهام'], ['clients', 'Clients', 'العملاء'], ['expenses', 'Expenses', 'المصروفات'], ['leaves', 'Leaves', 'الإجازات'], ['attendance', 'Attendance', 'الحضور'], ['point_entries', 'Points', 'النقاط'], ['client_materials', 'Client files', 'ملفات العملاء'], ['assets', 'Files', 'الملفات'], ['broadcasts', 'Broadcast', 'الإعلان']];
+  function audKindLabel(k) {
+    if (k === '') return L('All', 'الكل');
+    if (k === 'point_entries') return L('Points', 'النقاط');
+    if (k === 'client_materials') return L('Client files', 'ملفات العملاء');
+    if (k === 'assets') return L('Assets', 'الملفات');
+    var m = AUD_KINDS.filter(function (x) { return x[0] === k; })[0];
+    return m ? L(m[1], m[2] || m[1]) : k;
+  }
+  function audAction(a) { return a === 'delete' ? L('deleted', 'اتمسح') : a === 'insert' ? L('added', 'اتضاف') : L('changed', 'اتعدل'); }
+  /* v153b: the trigger writes its summary in English, so the screen builds its own line from the table,
+     the action and the row's own label, in whichever language the person is reading. */
+  function audNoun(k) {
+    var m = {
+      tasks: ['task', 'تاسك'], clients: ['client', 'عميل'], expenses: ['expense', 'مصروف'],
+      leaves: ['leave request', 'طلب أجازة'], attendance: ['attendance day', 'يوم حضور'],
+      point_entries: ['points entry', 'قيد نقاط'], client_materials: ['client file', 'ملف عميل'],
+      assets: ['file', 'ملف'], broadcasts: ['broadcast', 'إعلان'], profiles: ['person', 'شخص'],
+      comments: ['comment', 'تعليق'], time_entries: ['time entry', 'تسجيل وقت'],
+      account_requests: ['account request', 'طلب حساب'], resignations: ['resignation', 'استقالة']
+    }[k];
+    return m ? L(m[0], m[1]) : (k || L('record', 'سجل')).replace(/_/g, ' ');
+  }
+  function audLabel(r) {
+    var d = r && r.diff;
+    if (d && typeof d === 'object') {
+      if (typeof d.audit_label === 'string' && d.audit_label.trim()) return d.audit_label.trim();
+      var keys = ['name', 'title', 'description', 'note', 'reason', 'label', 'full_name', 'file_name', 'email', 'summary'];
+      for (var i = 0; i < keys.length; i++) { var v = d[keys[i]]; if (typeof v === 'string' && v.trim()) return v.trim(); }
+    }
+    return '';
+  }
+  function audLine(r) {
+    var verb = r.action === 'delete' ? L('Deleted ', 'مسح ') : r.action === 'insert' ? L('Added ', 'أضاف ') : L('Changed ', 'عدّل ');
+    var lb = audLabel(r);
+    return verb + audNoun(r.table_name) + (lb ? ' — ' + lb : '');
+  }
+  function audPill(a) { return a === 'delete' ? 'urgent' : a === 'insert' ? 'ok' : 'soon'; }
+  function auditHtml() {
+    if (AUD.err === 'need_sql') return '<div class="card"><b>' + L('The history needs its database step first', 'السجل محتاج خطوة قاعدة البيانات الأول') + '</b><p class="m" style="color:var(--ash);margin:8px 0 0">' + L('Once the log table is live this fills itself, and nothing in the app can edit it.', 'أول ما جدول السجل يشتغل، الصفحة بتتملي لوحدها، ومفيش حاجة في التطبيق تقدر تعدله.') + '</p></div>';
+    if (AUD.err) return '<div class="card"><b>' + L('Could not load the history', 'معرفتش أجيب السجل') + '</b><p class="m" style="color:var(--ash);margin:8px 0 0">' + esc(AUD.err) + '</p><button class="btn" data-audmore="1" style="margin-top:12px">' + L('Try again', 'جرّب تاني') + '</button></div>';
+    if (!AUD.rows.length) return AUD.loaded ? '<p class="sub">' + L('Nothing recorded yet.', 'لسه مفيش حاجة متسجلة.') + '</p>' : '<p class="sub">' + L('Loading…', 'بيحمّل…') + '</p>';
+    var out = AUD.rows.map(function (r) {
+      var del = r.action === 'delete';
+      /* a delete shows both moments, side by side and labelled: the row's own time is the deletion,
+         row_created_at is when the record was first written. */
+      var when = del
+        ? '<div class="m"><span>' + L('Deleted ', 'اتمسح ') + I18N.date(r.at) + '</span>' + (r.row_created_at ? '<span>' + L('Recorded ', 'اتسجل ') + I18N.date(r.row_created_at) + '</span>' : '') + '</div>'
+        : '';
+      return '<div class="item" style="cursor:default"><div class="t">' + esc(audLine(r)) + '</div>' +
+        '<div class="m">' + pill(audPill(r.action), audAction(r.action)) + '<span>' + esc(nameOf(r.actor)) + '</span>' + (del ? '<span>' + I18N.ago(r.at) + '</span>' : '<span>' + I18N.date(r.at) + '</span><span>' + I18N.ago(r.at) + '</span>') + '</div>' +
+        when + '</div>';
+    }).join('');
+    if (AUD.more) out += '<button class="btn ghost" data-audmore="1" style="margin:10px 0 0">' + L('Load more', 'هات أقدم') + '</button>';
+    return out;
+  }
+  async function auditLoad(reset) {
+    if (reset) { AUD.rows = []; AUD.off = 0; AUD.more = false; AUD.loaded = false; AUD.err = ''; }
+    if (AUD.busy) return;
+    AUD.busy = true;
+    var box = $('#audlist'); if (box && !AUD.rows.length) box.innerHTML = '<p class="sub">' + L('Loading…', 'بيحمّل…') + '</p>';
+    try {
+      var rows = await Store.auditPage(AUD.off, 25, AUD.kind, AUD.actor, AUD.q);
+      rows = rows || [];
+      AUD.rows = AUD.rows.concat(rows); AUD.off += rows.length; AUD.more = rows.length === 25; AUD.loaded = true;
+    } catch (x) {
+      AUD.err = /could not find|does not exist|schema cache|404/i.test(String((x && x.message) || x)) ? 'need_sql' : String((x && x.message) || x);
+    }
+    AUD.busy = false;
+    var host = $('#audlist'); if (host) host.innerHTML = auditHtml();
+  }
+  V.history = function () {
+    if (!isAdm()) return '<p class="sub">' + L('The history is for admins.', 'السجل للإدارة بس.') + '</p>';
+    if (!AUD.loaded && !AUD.busy && !AUD.err) auditLoad(true);
+    var people = profiles.filter(function (p) { return !p.disabled_at; }).sort(function (a, b) { return String(a.name || a.email).localeCompare(String(b.name || b.email)); });
+    var h = '<h1>' + L('History', 'السجل') + '</h1><p class="sub">' + L('Every change in the app: what happened, to what, who did it and when. Nothing here can be edited, and a deleted row keeps the date it was recorded.', 'كل تغيير في التطبيق: حصل إيه، على إيه، مين عمله وامتى. مفيش حاجة هنا بتتعدل، والسطر المتمسوح بيفضل معاه تاريخ تسجيله.') + '</p>';
+    h += '<label class="fld"><span>' + T('search') + '</span><input id="audq" type="search" autocomplete="off" value="' + esc(AUD.q) + '" placeholder="' + L('Search the history', 'دوّر في السجل') + '"></label>';
+    h += '<div class="chips wrap" style="margin:0 0 10px">' + AUD_KINDS.map(function (k) { return '<button class="chip' + (AUD.kind === k[0] ? ' on' : '') + '" data-audkind="' + k[0] + '">' + esc(audKindLabel(k[0])) + '</button>'; }).join('') + '</div>';
+    h += '<label class="fld"><span>' + L('Who did it', 'مين عمله') + '</span><select id="audwho"><option value="">' + L('Anyone', 'الكل') + '</option>' + people.map(function (p) { return '<option value="' + p.id + '"' + (AUD.actor === p.id ? ' selected' : '') + '>' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>';
+    h += '<div id="audlist">' + auditHtml() + '</div>';
+    return h;
+  };
 
   /* ---------- render + transitions ---------- */
   var inPanel = false, QUICK = { expenses: 1, assets: 1, tasks: 1, leaves: 1, clients: 1, resign: 1, materials: 1 };
@@ -1786,7 +1930,8 @@ V.attend = function () {
     { key: ['Clients', 'العملاء'], items: ['clients', 'materials'] },
     { key: ['Messages', 'الرسايل'], items: ['inbox', 'chat'] },
     { key: ['Money', 'الفلوس'], items: ['expenses', 'salary', 'points'] },
-    { key: ['Account', 'حسابي'], items: ['assets', 'resign', 'me'] }
+    { key: ['Account', 'حسابي'], items: ['assets', 'resign', 'me'] },
+    { key: ['Admin', 'الإدارة'], items: ['staff', 'history'] }
   ];
   function sectionsFor() {
     return SECTIONS.map(function (sec) {
@@ -2061,7 +2206,7 @@ V.attend = function () {
     var canSt = isMgr() || t.assigned_to === me.id || t.created_by === me.id;
     var members = profiles.filter(function (p) { return p.id !== t.created_by; });
     var team = t.team ? '<div class="ack">' + members.map(function (p) { return '<span class="' + (acked(t, p.id) ? 'y' : '') + '">' + (acked(t, p.id) ? '✓ ' : '') + esc(p.name || p.email) + '</span>'; }).join('') + '</div>' + (t.created_by !== me.id && !acked(t, me.id) ? '<button class="btn ok" id="ack" style="width:100%;margin-bottom:10px">' + T('ack.mine') + '</button>' : '') : '';
-    openSheet('<h2>' + esc(t.title) + '</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">' + (t.client_id ? '<button class="pill" data-client="' + t.client_id + '">' + esc(clientName(t.client_id)) + '</button>' : '') + (t.team ? '<span class="pill">' + (t.team_id ? esc(teamLabel(t.team_id)) : T('whole')) + '</span>' : '') + (t.drive_link ? '<a class="pill" href="' + esc(t.drive_link) + '" target="_blank" rel="noopener">Drive ↗</a>' : '') + (t.estimate_value != null ? '<span class="pill">' + esc(String(t.estimate_value)) + ' ' + (t.estimate_unit === 'hours' ? L('h', 'ساعة') : L('d', 'يوم')) + '</span>' : '') + (t.due_time ? '<span class="pill" dir="ltr">' + esc(String(t.due_time).slice(0, 5)) + '</span>' : '') + pill(t.status, T('st.' + t.status)) + pill(t.priority, T('pr.' + t.priority)) + (t.work_type ? '<span class="pill">' + esc(workLabel(t.work_type)) + '</span>' : '') + (t.via_leader ? '<span class="pill">' + L('With the leader', 'مع الليدر') + '</span>' : '') + (isLate(t) ? pill('urgent', T('overdue')) : '') + '</div><p style="color:var(--ash)">' + T('from.admin') + ': ' + esc(nameOf(t.created_by)) + ' · ' + (t.team ? T('whole') : t.assigned_to ? T('to') + ': ' + esc(nameOf(t.assigned_to)) : '') + (t.due_date ? ' · ' + I18N.date(t.due_date) : '') + '</p><p>' + esc(t.description) + '</p>' + team + checklistBlock(t, canSt) + deliveryHtml(t, canSt) + distributeHtml(t) + linksBlock(t, canSt) +
+    openSheet('<h2>' + esc(t.title) + '</h2>' + datesLine(t) + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">' + (t.client_id ? '<button class="pill" data-client="' + t.client_id + '">' + esc(clientName(t.client_id)) + '</button>' : '') + (t.team ? '<span class="pill">' + (t.team_id ? esc(teamLabel(t.team_id)) : T('whole')) + '</span>' : '') + (t.drive_link ? '<a class="pill" href="' + esc(t.drive_link) + '" target="_blank" rel="noopener">Drive ↗</a>' : '') + (t.estimate_value != null ? '<span class="pill">' + esc(String(t.estimate_value)) + ' ' + (t.estimate_unit === 'hours' ? L('h', 'ساعة') : L('d', 'يوم')) + '</span>' : '') + (t.due_time ? '<span class="pill" dir="ltr">' + esc(String(t.due_time).slice(0, 5)) + '</span>' : '') + pill(t.status, T('st.' + t.status)) + pill(t.priority, T('pr.' + t.priority)) + (t.work_type ? '<span class="pill">' + esc(workLabel(t.work_type)) + '</span>' : '') + (t.via_leader ? '<span class="pill">' + L('With the leader', 'مع الليدر') + '</span>' : '') + (isLate(t) ? pill('urgent', T('overdue')) : '') + '</div><p style="color:var(--ash)">' + T('from.admin') + ': ' + esc(nameOf(t.created_by)) + ' · ' + (t.team ? T('whole') : t.assigned_to ? T('to') + ': ' + esc(nameOf(t.assigned_to)) : '') + (t.due_date ? ' · ' + I18N.date(t.due_date) : '') + '</p><p>' + esc(t.description) + '</p>' + team + checklistBlock(t, canSt) + deliveryHtml(t, canSt) + distributeHtml(t) + linksBlock(t, canSt) +
       '<div id="vlist"></div>' + voiceBox('vb2') +
       (canSt ? '<label class="fld"><span>' + T('f.status') + '</span><select id="fs">' + options(['todo', 'in_progress', 'done'], 'st.', t.status) + '</select></label>' : '') +
       (canSt ? timeBlock(t) : '') +
@@ -2119,9 +2264,22 @@ V.attend = function () {
     if ($('#dy')) { $('#dy').onclick = go(yesSt); $('#dn').onclick = go(noSt); }
     if ($('#dc')) $('#dc').onclick = function () { act(function () { return Store.update(kind, id, { status: selfSt }); }, 'saved').then(closeSheet); };
   }
+  /* v153: every record shows when it was written and, when it has been changed since, when */
+  function chgTag(row) {
+    if (!row || !row.updated_at || !row.created_at) return '';
+    if (String(row.updated_at).slice(0, 16) === String(row.created_at).slice(0, 16)) return '';
+    return '<span class="chg">' + L('changed ', 'اتعدل ') + I18N.date(row.updated_at) + '</span>';
+  }
+  function datesLine(row) {
+    if (!row) return '';
+    var made = row.created_at ? I18N.date(row.created_at) : '';
+    var ch = (row.updated_at && row.created_at && String(row.updated_at).slice(0, 16) !== String(row.created_at).slice(0, 16)) ? row.updated_at : '';
+    if (!made && !ch) return '';
+    return '<p class="m" style="color:var(--ash);margin:2px 0 10px">' + (made ? L('Added ', 'اتضاف ') + made : '') + (ch ? (made ? ' · ' : '') + L('last change ', 'آخر تعديل ') + I18N.date(ch) : '') + '</p>';
+  }
   function leaveDetail(id) {
     var l = D.leaves.filter(function (x) { return x.id === id; })[0]; if (!l) return;
-    openSheet('<h2>' + T('lt.' + l.type) + ' · ' + l.days + ' ' + (I18N.lang === 'ar' ? T('dayn') : (Number(l.days) === 1 ? 'day' : 'days')) + '</h2><div style="margin-bottom:8px">' + pill(l.status, T('ls.' + l.status)) + '</div><p style="color:var(--ash)">' + esc(nameOf(l.user_id)) + '</p><p dir="ltr" style="text-align:start">' + I18N.date(l.start_date) + ' → ' + I18N.date(l.end_date) + '</p><p>' + esc(l.reason) + '</p>' + (l.decision_note ? '<p class="cm">' + esc(l.decision_note) + '</p>' : '') + decideButtons('leaves', id, l, 'approve', 'reject'));
+    openSheet('<h2>' + T('lt.' + l.type) + ' · ' + l.days + ' ' + (I18N.lang === 'ar' ? T('dayn') : (Number(l.days) === 1 ? 'day' : 'days')) + '</h2>' + datesLine(l) + '<div style="margin-bottom:8px">' + pill(l.status, T('ls.' + l.status)) + '</div><p style="color:var(--ash)">' + esc(nameOf(l.user_id)) + '</p><p dir="ltr" style="text-align:start">' + I18N.date(l.start_date) + ' → ' + I18N.date(l.end_date) + '</p><p>' + esc(l.reason) + '</p>' + (l.decision_note ? '<p class="cm">' + esc(l.decision_note) + '</p>' : '') + decideButtons('leaves', id, l, 'approve', 'reject'));
     wireDecide('leaves', id, 'approved', 'rejected', 'cancelled');
   }
   function newResign() {
@@ -2157,7 +2315,7 @@ V.attend = function () {
   function clientDetail(id) {
     var c = D.clients.filter(function (x) { return x.id === id; })[0]; if (!c) return;
     var ph = (c.phone || '').replace(/[^\d+]/g, ''), wa = ph.replace(/^\+/, '');
-    openSheet('<h2>' + esc(c.name) + '</h2><div style="margin-bottom:8px">' + pill(c.status, T('cs.' + c.status)) + '</div>' + (c.contact ? '<p>' + esc(c.contact) + '</p>' : '') + (c.email ? '<p dir="ltr" style="text-align:start">' + esc(c.email) + '</p>' : '') + (c.notes ? '<p style="color:var(--ash)">' + esc(c.notes) + '</p>' : '') +
+    openSheet('<h2>' + esc(c.name) + '</h2>' + datesLine(c) + '<div style="margin-bottom:8px">' + pill(c.status, T('cs.' + c.status)) + '</div>' + (c.contact ? '<p>' + esc(c.contact) + '</p>' : '') + (c.email ? '<p dir="ltr" style="text-align:start">' + esc(c.email) + '</p>' : '') + (c.notes ? '<p style="color:var(--ash)">' + esc(c.notes) + '</p>' : '') +
       '<div class="acts">' + (ph ? '<a class="btn" href="tel:' + esc(ph) + '">' + T('f.phone') + '</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + esc(wa) + '">WhatsApp</a>' : '') + (isMgr() ? '<button class="btn" id="ed">' + T('edit') + '</button>' : '') + '</div>' + platformBlock(c) +
       teamBlock(c) + scopeBlock(c) + contentBlock(c) + meetBlock(c) + clientTimeBlock(c) + payBlock(c) + linksBlock(c, isMgr() || c.created_by === me.id, true) + notesBlock(c) + '<button class="btn big" id="cwrep" style="margin-top:16px">' + L('Weekly report', 'تقرير الأسبوع') + '</button>' +
       '<h2>' + T('cl.members') + '</h2>' + (function () { var ms = membersOf(id); return (ms.length ? '<div class="avl">' + ms.map(function (p) { return '<button class="pk on" data-prof="' + p.id + '">' + avatar(p) + '<span>' + esc(p.name || p.email) + '<small>' + teamLabel(p.team) + '</small></span></button>'; }).join('') + '</div>' : '<div class="calnone">' + T('cl.nomem') + '</div>') + (isMgr() ? '<button class="btn" data-cmopen="' + id + '" style="margin-top:10px">' + T('cl.manage') + '</button>' : ''); })() +
@@ -2188,7 +2346,7 @@ V.attend = function () {
       var teamN = D.expenses.filter(function (r) { return r.user_id !== me.id; }).length;
       if (teamN) { switched = true; h += '<div class="card"><b>' + L('Nothing of yours here.', 'مفيش حاجة ليك هنا.') + '</b><p class="m" style="color:var(--ash);margin:6px 0 10px">' + L('The team has ' + teamN + ' expense' + (teamN === 1 ? '' : 's') + ' waiting on this page.', 'الفريق عنده ' + teamN + ' طلب على الصفحة دي.') + '</p><button class="btn" data-scope="all">' + L('Open the team tab', 'افتح تبويب الفريق') + '</button></div>'; }
     }
-    h += rows.length ? rows.map(function (r) { return '<button class="item" data-expense="' + r.id + '"><div class="t">' + money(r.amount) + ' · ' + T('e.' + r.kind) + '</div><div class="m">' + pill(r.status, T('ls.' + r.status)) + '<span>' + esc(nameOf(r.user_id)) + '</span><span>' + I18N.ago(r.created_at) + '</span></div></button>'; }).join('') : EMPTY();
+    h += rows.length ? rows.map(function (r) { return '<button class="item" data-expense="' + r.id + '"><div class="t">' + money(r.amount) + ' · ' + T('e.' + r.kind) + '</div><div class="m">' + pill(r.status, T('ls.' + r.status)) + '<span>' + esc(nameOf(r.user_id)) + '</span><span>' + I18N.ago(r.created_at) + '</span>' + chgTag(r) + '</div></button>'; }).join('') : EMPTY();
     return h;
   };
   function newExpense() {
@@ -2201,7 +2359,7 @@ V.attend = function () {
   }
   function expenseDetail(id) {
     var r = D.expenses.filter(function (x) { return x.id === id; })[0]; if (!r) return;
-    openSheet('<h2>' + money(r.amount) + ' · ' + T('e.' + r.kind) + '</h2><div style="margin-bottom:8px">' + pill(r.status, T('ls.' + r.status)) + '</div><p style="color:var(--ash)">' + esc(nameOf(r.user_id)) + '</p><p>' + esc(r.note) + '</p>' + (r.decision_note ? '<p class="cm">' + esc(r.decision_note) + '</p>' : '') + decideButtons('expenses', id, r, 'approve', 'reject') + (isMgr() && r.status === 'approved' ? '<div class="acts"><button class="btn" id="dset">' + T('e.settle') + '</button></div>' : ''));
+    openSheet('<h2>' + money(r.amount) + ' · ' + T('e.' + r.kind) + '</h2>' + datesLine(r) + '<div style="margin-bottom:8px">' + pill(r.status, T('ls.' + r.status)) + '</div><p style="color:var(--ash)">' + esc(nameOf(r.user_id)) + '</p><p>' + esc(r.note) + '</p>' + (r.decision_note ? '<p class="cm">' + esc(r.decision_note) + '</p>' : '') + decideButtons('expenses', id, r, 'approve', 'reject') + (isMgr() && r.status === 'approved' ? '<div class="acts"><button class="btn" id="dset">' + T('e.settle') + '</button></div>' : ''));
     wireDecide('expenses', id, 'approved', 'rejected', 'cancelled');
     if ($('#dset')) $('#dset').onclick = function () { act(async function () { await Store.update('expenses', id, { status: 'settled' }); await logDecision('expenses', r, 'settled', ''); }, 'saved').then(closeSheet); };
   }
@@ -2236,7 +2394,7 @@ V.attend = function () {
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis],[data-disgo],[data-tdel2],[data-more],[data-staff],[data-sec],[data-snt],[data-ackview],[data-ptuser],[data-ptrule],[data-ptruledel],[data-dst],[data-devmonth],[data-specf],[data-spdel]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-adj],[data-audmore],[data-audkind],[data-setrole],[data-dis],[data-disgo],[data-tdel2],[data-more],[data-staff],[data-sec],[data-snt],[data-ackview],[data-ptuser],[data-ptrule],[data-ptruledel],[data-dst],[data-devmonth],[data-specf],[data-spdel]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
     else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; boardShown = BOARD_PAGE; render(0); }
@@ -2307,15 +2465,27 @@ V.attend = function () {
       ptsAct(function () { return Store.points.saveSettings({ threshold: pv }); }, 'saved');
     }
     else if (d.act === 'ptsrules') ptsRulesSheet();
-    else if (d.act === 'ptsmanual') ptsManualSheet();
+    else if (d.act === 'ptsmanual') { if (isAdm()) adjSheet(); else ptsManualSheet(); }
+    else if (d.adj) adjSheet(d.adj);
+    else if (d.audmore) auditLoad(false);
+    else if (d.audkind !== undefined) { AUD.kind = d.audkind; AUD.loaded = false; AUD.err = ''; AUD.rows = []; AUD.off = 0; render(0); }
     else if (d.devmonth) { devMonth = monthShift(devMonth, +d.devmonth); if (devUid) staffSheet(devUid); }
     else if (d.ptuser) ptsPersonSheet(d.ptuser);
     else if (d.ptrule) ptsRuleForm(d.ptrule);
     else if (d.ptruledel) ptsRuleDelete(d.ptruledel);
     else if (d.nref) { closeSheet(); goto(ORDER.indexOf(d.nref)); }
   });
-  document.addEventListener('input', function (e) { if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
+  /* v153: the history filters. The search waits for a pause, and every change starts a fresh page. */
+  var audT = null;
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'audq') {
+      AUD.q = e.target.value.trim();
+      clearTimeout(audT); audT = setTimeout(function () { AUD.loaded = false; AUD.err = ''; AUD.rows = []; AUD.off = 0; auditLoad(true); }, 350);
+      return;
+    }
+    if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
   document.addEventListener('change', function (e) {
+    if (e.target.id === 'audwho') { AUD.actor = e.target.value; AUD.loaded = false; AUD.err = ''; AUD.rows = []; AUD.off = 0; render(0); return; }
     if (e.target.dataset && e.target.dataset.spec !== undefined) {
       var sp = e.target.dataset.spec, sv = e.target.value || null, so = profiles.filter(function (x) { return x.id === sp; })[0];
       if (!so || (so.specialism_id || '') === (sv || '')) return;
@@ -2750,7 +2920,7 @@ V.attend = function () {
     try { if (!Store.inDemo()) localStorage.setItem('crm.entered', '1'); } catch (e) {}
     $('#auth').hidden = true; $('#app').hidden = false; var ow = $('#owl'); if (ow && !ow.getAttribute('src') && ow.getAttribute('data-src')) ow.src = ow.getAttribute('data-src'); cur = 0; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = '';
     me = Store.me() || me; await load(); me = (profiles.filter(function (p) { return p.id === me.id; })[0]) || me; chrome(); syncPushToken(false);
-    if (me && me.role === 'admin') { if (ORDER.indexOf('staff') < 0) ORDER.push('staff'); if (DIALORD.indexOf('staff') < 0) DIALORD.push('staff'); }
+    if (me && me.role === 'admin') { ['staff', 'history'].forEach(function (x) { if (ORDER.indexOf(x) < 0) ORDER.push(x); if (DIALORD.indexOf(x) < 0) DIALORD.push(x); }); }
     var items = DIALORD.map(function (id) { return { id: id, label: function () { return T(id); }, sub: function () { return id === 'home' ? '' : id === 'me' ? T('profile') : T('dial.tap'); } }; });
     if (!dial) dial = Dial({ el: $('#dial'), items: items, index: DI(0), onCommit: function (i, d) { pickFromWheel(i, d); },
       onPick: function (i) { pickFromWheel(i, 0); }, onTap: function () { openPanel('open'); }, onDrag: dragFollow, onDragEnd: dragRelease });

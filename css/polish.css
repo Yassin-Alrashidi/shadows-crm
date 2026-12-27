@@ -595,3 +595,10 @@ html[lang=ar] #menulist .msec{font:700 12px Cairo;letter-spacing:0;text-transfor
 #snav .ssec{margin:12px 0 4px;padding:0 10px;font:700 10px 'Archivo',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);opacity:.75}
 html[lang=ar] #snav .ssec{font:700 11px Cairo;letter-spacing:0;text-transform:none}
 #snav .ssec:first-child{margin-top:2px}
+
+/* v153b: the filter row wraps, so no chip is ever half visible at 390 in either language;
+   and the page behind an open sheet is dimmed enough that nothing reads as sliced text */
+.chips.wrap{flex-wrap:wrap;overflow:visible;row-gap:8px}
+#sheetbg{background:rgba(0,0,0,.88);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+#sheet{padding-top:16px}
+.chg{opacity:.9}
