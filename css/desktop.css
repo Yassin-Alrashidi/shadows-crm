@@ -184,3 +184,11 @@ html body #chatfab em{left:auto!important;right:-4px!important}
   #side .ssec{margin:8px 0 2px}
   #side .sfoot{padding:8px 4px 0;margin-top:4px}
 }
+
+/* v155: the sheet is dark in the light theme too, so its ink must not follow the page's ink.
+   light.css forces color:var(--fg)!important on it (near-black 23,22,26) over a near-black
+   background (17,17,20); every element without a colour of its own — the task comments among
+   them — came out unreadable. Scoped to screen so the print rules keep their black on white. */
+@media screen{
+  #sheet,#sheet .cm div{color:#f4f1f2!important}
+}

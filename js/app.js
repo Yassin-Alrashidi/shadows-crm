@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '154';
+  var BUILD = '155';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   /* one number, two digits: 01 to 09, then 10, 11 — never 010 */
   function pad2(n) { n = Math.max(0, Math.floor(Number(n) || 0)); return n < 10 ? '0' + n : String(n); }
@@ -92,6 +92,7 @@
   /* the automatic star of the week: the highest points of this week, read on the spot */
   var WSTAR = { at: 0, rows: [] };
   function weekStar() {
+    if (!WSTAR.week || WSTAR.week !== weekStart()) return null;   /* v155: rows from another week are not this week's star */
     var live = profiles.filter(function (p) { return p.role !== 'admin' && !p.disabled_at; }).map(function (p) { return p.id; });
     var rows = (WSTAR.rows || []).filter(function (r) { return (Number(r.pts) || 0) + (Number(r.dev_pts) || 0) > 0 && live.indexOf(r.user_id) > -1; });
     rows.sort(function (a, b) { return (Number(b.pts) + Number(b.dev_pts || 0)) - (Number(a.pts) + Number(a.dev_pts || 0)); });
@@ -100,12 +101,31 @@
   /* execution + development counted double, which is the same number as pts + dev_pts */
   function starScore(r) { return Number((r || {}).pts || 0) + Number((r || {}).dev_pts || 0); }
   function starLoad(force) {
-    if (!me || (!force && WSTAR.at && Date.now() - WSTAR.at < 240000)) return;
-    WSTAR.at = Date.now();
-    Store.points.week(weekStart()).then(function (rows) {
-      WSTAR.rows = rows || [];
+    if (!me || (!force && WSTAR.at && WSTAR.week === weekStart() && Date.now() - WSTAR.at < 240000)) return;
+    var wk = weekStart();
+    Store.points.week(wk).then(function (rows) {
+      WSTAR.rows = rows || []; WSTAR.week = wk; WSTAR.at = Date.now();   /* v155: the cache is only good after a read that worked */
       if (inPanel && !sheetOpen && (ORDER[cur] === 'home' || ORDER[cur] === 'points')) render(0);
-    }).catch(function () {});
+    }).catch(function () { WSTAR.rows = []; WSTAR.week = ''; WSTAR.at = 0; });   /* v155: a failed read must not block the next try */
+  }
+  /* v155: the star has one source. Pinning is the admin's explicit override, so it wins; otherwise the
+     automatic star. Both screens read this and nothing else, so they cannot name different people. */
+  function starNow() {
+    var wk = weekStart(), pin = curStar();
+    if (pin) {
+      var row = (WSTAR.week === wk ? (WSTAR.rows || []) : []).filter(function (r) { return r.user_id === pin.user_id; })[0];
+      return { user_id: pin.user_id, score: row ? starScore(row) : 0, source: 'pinned' };
+    }
+    var ws = weekStar();
+    return ws ? { user_id: ws.user_id, score: starScore(ws), source: 'auto' } : null;
+  }
+  function starWhy(src) { return src === 'pinned' ? L('pinned', 'مثبّت') : L('automatic', 'تلقائي'); }
+  function starEmptyTxt() { return L('No star of the week yet: points start it, and an admin can pin one.', 'لسه مفيش نجم للأسبوع: النقاط بتبدأه، والأدمن يقدر يثبّت واحد.'); }
+  /* the same card on the dashboard and on the points screen, including the empty state */
+  function starCardHtml() {
+    var st = starNow();
+    if (!st) return '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small><div class="m" style="color:var(--ash);margin-top:4px">' + starEmptyTxt() + '</div></div></div>';
+    return '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + ' · ' + starWhy(st.source) + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(st.user_id)) + ' ' + OWLM + '</div>' + (st.score > 0 ? '<small style="color:var(--ash)">' + L(st.score + ' points this week', arPts(st.score) + ' الأسبوع ده') + '</small>' : '') + '</div></div>';
   }
   var clientName = function (id) { var c = D.clients.filter(function (x) { return x.id === id; })[0]; return c ? c.name : ''; };
   /* the client's name on a board note. The v142 layer called this and never defined it either, so
@@ -189,9 +209,7 @@
     var h = '', bc = D.broadcasts.filter(function (b) { return Date.now() - new Date(b.created_at) < 48 * 36e5; })[0], st = curStar();
     if (bc) h += '<div class="bc' + (bc.urgent ? ' urgent' : '') + '"><span class="stamp bcs">' + (bc.urgent ? T('bc.urgent') : T('bc.h')) + '</span><div class="l">' + T('bc.h') + (bc.urgent ? ' · ' + T('bc.urgent') : '') + '</div><div>' + esc(bc.body) + '</div><small style="color:var(--ash)">' + esc(nameOf(bc.from_user)) + ' · ' + I18N.ago(bc.created_at) + '</small></div>';
     if (bc && bc.alert && isMgr()) { var ak = ackStat(bc); h += '<button class="item" data-ackview="' + bc.id + '" style="margin:0 0 12px"><div class="t">' + L('Alert seen by ', 'التنبيه اتشاف من ') + '<span dir="ltr">' + ak.seen.length + ' / ' + ak.all.length + '</span></div></button>'; }
-    var ws = weekStar();
-    if (ws) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + ' · ' + L('automatic', 'تلقائي') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(ws.user_id)) + ' ' + OWLM + '</div><small style="color:var(--ash)">' + L(starScore(ws) + ' points this week', arPts(starScore(ws)) + ' الأسبوع ده') + '</small></div></div>';
-    else if (st) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(st.user_id)) + ' ' + OWLM + '</div></div></div>';
+    h += starCardHtml();
     if (isMgr()) h += '<div class="acts" style="margin:0 0 12px"><button class="btn" data-act="bcast">' + T('bc.new') + '</button></div>';
     if (me.role === 'admin' && D.broadcasts.length) h += '<div class="acts" style="margin:0 0 12px"><button class="btn ghost danger" data-act="clr:broadcasts">' + L('Clear broadcasts', 'مسح النداءات') + '</button></div>';
     return h;
@@ -280,7 +298,15 @@
      the same task: a team task (assigned_to null, team true) is on every teammate's board. */
   /* v154: "mine" is work that is mine: assigned to me, or belonging to my team.
      Who created the task does not make it mine — an admin creates almost every task. */
-  function taskMine(t) { return !!(t && (t.assigned_to === me.id || (t.team && me.team && t.team === me.team))); }
+  function taskMine(t) {
+    if (!t) return false;
+    if (t.assigned_to === me.id) return true;
+    if (t.team && me.team && t.team === me.team) return true;
+    /* an admin owns the board they build: the tasks they created are their own work to watch, and
+       without this an admin's own tab opens empty. A manager gets no such rule. */
+    if (me.role === 'admin' && t.created_by === me.id) return true;
+    return false;
+  }
   function taskOpenMine(t) { return !!(t && t.status !== 'done' && taskMine(t)); }
   var OWLM = '<svg class="owlm" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 5l5 3 4-2 4 2 5-3-1 8-4 7h-8l-4-7z" fill="#e11827"/><circle cx="9" cy="11" r="2.2" fill="#060608"/><circle cx="15" cy="11" r="2.2" fill="#060608"/></svg>';
   function wave(seed) { var w = document.createElement('div'), s = 0, i, h = ''; w.className = 'wv'; String(seed).split('').forEach(function (c) { s = (s * 31 + c.charCodeAt(0)) % 9973; });
@@ -306,7 +332,8 @@
     var mine = D.tasks.filter(function (t) { return t.assigned_to === uid; });
     var done = mine.filter(function (t) { return t.status === 'done'; }), open = mine.filter(function (t) { return t.status !== 'done'; }), late = open.filter(isLate);
     var used = D.leaves.filter(function (l) { return l.user_id === uid && l.type === 'annual' && (l.status === 'approved' || l.status === 'pending'); }).reduce(function (s, l) { return s + (l.days || 0); }, 0), tot = CFG.annualLeaveDays || 21;
-    openSheet('<h2>' + esc(p.name || p.email) + '</h2>' + (curStar() && curStar().user_id === uid ? '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small></div></div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(p.email) + ' · ' + T('role.' + p.role) + '</p>' + (leadsTeam(uid) ? '<p style="margin:-8px 0 10px">' + leadChip(uid) + '</p>' : '') +
+    var sNow = starNow();
+    openSheet('<h2>' + esc(p.name || p.email) + '</h2>' + (sNow && sNow.user_id === uid ? '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small></div></div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(p.email) + ' · ' + T('role.' + p.role) + '</p>' + (leadsTeam(uid) ? '<p style="margin:-8px 0 10px">' + leadChip(uid) + '</p>' : '') +
       (me.role === 'admin' || uid === me.id ? '<label class="fld"><span>' + L('Name', 'الاسم') + '</span><input data-pname="' + uid + '" maxlength="60" value="' + esc(p.name || '') + '" autocomplete="off"></label>' + '<label class="fld"><span>' + L('Job title', 'المسمى الوظيفي') + '</span><input data-pjob="' + uid + '" maxlength="60" value="' + esc(p.job_title || '') + '" autocomplete="off"></label>' : (p.job_title ? '<p class="sub">' + esc(p.job_title) + '</p>' : '')) +
       (me.role === 'admin' && SPEC_LIVE ? '<label class="fld"><span>' + L('Specialism', 'التخصص') + '</span><select data-spec="' + uid + '">' + [''].concat(specList().map(function (x) { return x.id; })).map(function (id) { return '<option value="' + id + '"' + ((p.specialism_id || '') === id ? ' selected' : '') + '>' + (id ? esc((specById(id) || {}).name) : L('Not set yet', 'لسه متحددش')) + '</option>'; }).join('') + '</select></label>' : '<p class="sub">' + L('Specialism', 'التخصص') + ': ' + esc(specText(p)) + '</p>') +
       (p.role === 'admin' ? '' : (isMgr() ? '<label class="fld"><span>' + T('team.of') + '</span><select data-team="' + uid + '">' + [''].concat(teamList().map(function (x) { return x.id; })).map(function (tm) { return '<option value="' + tm + '"' + ((teamKnown(p.team) ? p.team : '') === tm ? ' selected' : '') + '>' + esc(teamLabel(tm)) + '</option>'; }).join('') + '</select></label>' : (teamKnown(p.team) ? '<p class="sub">' + esc(teamLabel(p.team)) + '</p>' : ''))) +
@@ -1493,9 +1520,7 @@ V.attend = function () {
       var p = profiles.filter(function (x) { return x.id === r.user_id; })[0];
       return !p || p.role !== 'admin';
     });
-    var ws = weekStar();
-
-    h += '<div class="kpi" style="margin:0 0 8px"><b style="font-size:22px">' + (ws ? esc(ptsName(ws.user_id)) + ' ' + OWLM : '-') + '</b><span>' + T('star.badge') + ' · ' + L('automatic', 'تلقائي') + (ws ? ' · ' + L(starScore(ws) + ' points this week', arPts(starScore(ws)) + ' الأسبوع ده') : '') + '</span></div>';
+    h += starCardHtml();
     h += '<p class="m" style="color:var(--mut);margin:0 0 10px">' + L('The star is ranked on execution + development counted double, not on volume.', 'نجم الأسبوع بيتحسب على التنفيذ والتطوير، والتطوير بيتحسب مرتين. مش على كمية الشغل.') + '</p>';
     h += '<p class="m" style="color:var(--mut);margin:0 0 16px">' + L('Points are motivation only: no money, no bonus, no deduction from a salary.', 'النقاط للتحفيز بس: مفيش فلوس، ولا مكافأة، ولا خصم من المرتب.') + '</p>';
     h += ptsMyGroup(bd);

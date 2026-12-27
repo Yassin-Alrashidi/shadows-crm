@@ -67,7 +67,7 @@
     session: function () { var id = jget('crm.session', null); var u = demo.users().filter(function (x) { return x.id === id; })[0]; me = u ? pub(u) : null; return me; },
     profiles: function () { return demo.users().map(pub); },
     seed: function () {
-      if (jget('crm.seedv', 0) < 3) { Object.keys(LS).filter(function (k) { return k.indexOf('crm.') === 0 && k !== 'crm.lang' && k !== 'crm.theme'; }).forEach(function (k) { LS.removeItem(k); }); jset('crm.seedv', 3); }
+      if (jget('crm.seedv', 0) < 4) { Object.keys(LS).filter(function (k) { return k.indexOf('crm.') === 0 && k !== 'crm.lang' && k !== 'crm.theme'; }).forEach(function (k) { LS.removeItem(k); }); jset('crm.seedv', 4); }
       var users = demo.users(), ex = users.filter(function (u) { return u.email === 'demo@shadows.local'; })[0];
       if (ex) { jset('crm.session', ex.id); me = pub(ex); return me; }
       var boss = { id: uid(), email: 'demo@shadows.local', pw: 'demo', name: SL('Demo Admin', 'مدير تجريبي'), role: 'admin', created_at: now() };
@@ -123,7 +123,43 @@
         { id: uid(), user_id: boss.id, scope: 'company', client_id: null, name: SL('Brand kit', 'هوية الشركة'), url: 'https://example.com/brand-kit', note: SL('Logos and colours', 'اللوجوهات والألوان'), created_at: ago(30) },
         { id: uid(), user_id: boss.id, scope: 'client', client_id: cl[0] && cl[0].id, name: SL('Nour Bakery photos', 'صور مخبز نور'), url: 'https://example.com/nour', note: '', created_at: ago(10) }
       ]);
-      demo.saveT('resignations', []); demo.saveT('task_comments', []);
+      demo.saveT('resignations', []);
+      /* v155: the three screens that used to open on an empty state now open on a real example, in demo
+         mode only. Nothing here is written to the live database, and nothing here is a live seed. */
+      (function () {
+        var tk = demo.t('tasks'), t0 = tk[0] || null;
+        demo.saveT('task_comments', t0 ? [
+          { id: uid(), task_id: t0.id, user_id: b.id, body: SL('Booked the bakery for Friday at nine. Mariam opens the side door for us.', 'حجزت المخبز الجمعة الساعة تسعة. مريم هتفتح لنا الباب الجانبي.'), created_at: ago(1.2) },
+          { id: uid(), task_id: t0.id, user_id: a.id, body: SL('Grips and the 35mm are packed. I will be there at half eight to set up.', 'معدات التثبيت وعدسة 35 متجهزة. هكون هناك تمانية ونص أجهز.'), created_at: ago(0.9) }
+        ] : []);
+        demo.saveT('chat_messages', [
+          { id: uid(), thread_user: a.id, sender: boss.id, body: SL('Morning Sara. How is the bakery reel going?', 'صباح الخير سارة. الريل بتاع المخبز ماشي إزاي؟'), created_at: ago(2.4) },
+          { id: uid(), thread_user: a.id, sender: a.id, body: SL('Morning. First cut is done, twenty two seconds. Sending it after lunch.', 'صباح الخير. النسخة الأولى خلصت، 22 ثانية. هبعتها بعد الغدا.'), created_at: ago(2.2) },
+          { id: uid(), thread_user: a.id, sender: boss.id, body: SL('Make it twenty, vertical, and keep the shot of the bread coming out.', 'خليها 20، بالطول، وسيب لقطة العيش وهو خارج.'), created_at: ago(2.1) },
+          { id: uid(), thread_user: a.id, sender: a.id, body: SL('Twenty works. The oven shot is the best frame we have, it stays.', '20 كويسة. لقطة الفرن أحلى فريم عندنا، هتفضل.'), created_at: ago(1.9) },
+          { id: uid(), thread_user: a.id, sender: a.id, body: SL('One thing: the client wants the logo at the end, not the start.', 'حاجة واحدة: العميل عايز اللوجو في الآخر، مش في الأول.'), created_at: ago(1.4) },
+          { id: uid(), thread_user: a.id, sender: boss.id, body: SL('Put it at the end then, and send me the file before it goes out.', 'حطه في الآخر، وابعتلي الملف قبل ما يطلع.'), created_at: ago(1.1) },
+          { id: uid(), thread_user: a.id, sender: a.id, body: SL('Sent. Tell me if the music is too loud under the voice.', 'بعتّه. قولي لو الموسيقى عالية تحت الصوت.'), created_at: ago(0.4) }
+        ]);
+        demo.saveT('audit_log', [
+          { id: uid(), table_name: 'tasks', row_id: uid(), action: 'insert', actor: boss.id, at: ago(12), row_created_at: ago(12), summary: 'tasks inserted', diff: { audit_label: SL('Shoot the Nour Bakery reel', 'تصوير ريل مخبز نور'), title: SL('Shoot the Nour Bakery reel', 'تصوير ريل مخبز نور') } },
+          { id: uid(), table_name: 'clients', row_id: uid(), action: 'insert', actor: boss.id, at: ago(11.4), row_created_at: ago(11.4), summary: 'clients inserted', diff: { audit_label: SL('Nour Bakery', 'مخبز نور'), name: SL('Nour Bakery', 'مخبز نور') } },
+          { id: uid(), table_name: 'tasks', row_id: uid(), action: 'update', actor: a.id, at: ago(10.2), row_created_at: ago(12), summary: 'tasks updated', diff: { audit_label: SL('Shoot the Nour Bakery reel', 'تصوير ريل مخبز نور'), status: 'in_progress' } },
+          { id: uid(), table_name: 'expenses', row_id: uid(), action: 'insert', actor: a.id, at: ago(9.6), row_created_at: ago(9.6), summary: 'expenses inserted', diff: { audit_label: SL('Props for the bakery shoot', 'إكسسوارات تصوير المخبز'), amount: 350 } },
+          { id: uid(), table_name: 'expenses', row_id: uid(), action: 'update', actor: boss.id, at: ago(9.1), row_created_at: ago(9.6), summary: 'expenses updated', diff: { audit_label: SL('Props for the bakery shoot', 'إكسسوارات تصوير المخبز'), status: 'approved' } },
+          { id: uid(), table_name: 'leaves', row_id: uid(), action: 'insert', actor: a.id, at: ago(8.3), row_created_at: ago(8.3), summary: 'leaves inserted', diff: { audit_label: SL('Family trip', 'سفر عائلي'), days: 4 } },
+          { id: uid(), table_name: 'leaves', row_id: uid(), action: 'update', actor: boss.id, at: ago(7.9), row_created_at: ago(8.3), summary: 'leaves updated', diff: { audit_label: SL('Family trip', 'سفر عائلي'), status: 'approved' } },
+          { id: uid(), table_name: 'attendance', row_id: uid(), action: 'insert', actor: b.id, at: ago(7.1), row_created_at: ago(7.1), summary: 'attendance inserted', diff: { audit_label: SL('Attendance day', 'يوم حضور') } },
+          { id: uid(), table_name: 'clients', row_id: uid(), action: 'update', actor: mgr.id, at: ago(6.4), row_created_at: ago(11.4), summary: 'clients updated', diff: { audit_label: SL('Atlas Fitness', 'أطلس فيتنس'), status: 'active' } },
+          { id: uid(), table_name: 'tasks', row_id: uid(), action: 'insert', actor: boss.id, at: ago(5.5), row_created_at: ago(5.5), summary: 'tasks inserted', diff: { audit_label: SL('Edit the Atlas Fitness teaser', 'عمل مونتاج تيزر أطلس فيتنس') } },
+          { id: uid(), table_name: 'point_entries', row_id: uid(), action: 'insert', actor: boss.id, at: ago(4.6), row_created_at: ago(4.6), summary: 'point_entries inserted', diff: { audit_label: SL('Delivered the reel a day early', 'سلّم الريل قبل الميعاد بيوم'), points: 10 } },
+          { id: uid(), table_name: 'expenses', row_id: uid(), action: 'update', actor: mgr.id, at: ago(3.8), row_created_at: ago(6.2), summary: 'expenses updated', diff: { audit_label: SL('Advance on this month', 'سلفة على الشهر ده'), status: 'settled' } },
+          { id: uid(), table_name: 'tasks', row_id: uid(), action: 'update', actor: b.id, at: ago(2.7), row_created_at: ago(5.5), summary: 'tasks updated', diff: { audit_label: SL('Edit the Atlas Fitness teaser', 'عمل مونتاج تيزر أطلس فيتنس'), status: 'in_progress' } },
+          { id: uid(), table_name: 'client_materials', row_id: uid(), action: 'insert', actor: boss.id, at: ago(1.8), row_created_at: ago(1.8), summary: 'client_materials inserted', diff: { audit_label: SL('Nour Bakery photos', 'صور مخبز نور') } },
+          /* the deleted row: the date it was recorded is older than the date it was deleted, and both show */
+          { id: uid(), table_name: 'expenses', row_id: uid(), action: 'delete', actor: boss.id, at: ago(1.1), row_created_at: ago(8.7), summary: 'expenses deleted', diff: { audit_label: SL('Duplicate lens rental', 'تأجير عدسة مكرر'), amount: 600 } }
+        ]);
+      })();
       /* richer demo data: more people in teams, clients with members, client-linked tasks, leaves for the calendar */
       (function () {
         var us = demo.users(), nm = function (en, ar, em, team) { var u = { id: uid(), email: em, pw: 'demo', name: SL(en, ar), role: 'employee', team: team, created_at: now() }; us.push(u); return u; };
