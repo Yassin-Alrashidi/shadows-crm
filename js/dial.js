@@ -90,6 +90,8 @@
     setTimeout(blink, 3500);
 
     var pvrow = el.querySelector('#pvrow'), pvt = [].slice.call(el.querySelectorAll('.pvt')), ring = el.querySelector('#eRing');
+    /* v152: the preview tiles looked like a menu and were not one. A tap on one now opens that page. */
+    pvt.forEach(function (t, i) { t.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); if (o.onPick) o.onPick(i); }); });
     function pvset(deg, anim) { var pos = deg / STEP; pvrow.style.transition = anim ? 'transform .2s cubic-bezier(.25,.8,.3,1)' : 'none'; pvrow.style.transform = 'translateX(' + (-pos * 100).toFixed(1) + 'px)'; pvt.forEach(function (t, i) { var k = Math.max(0, 1 - Math.abs(i - pos)), tr = 'scale(' + (.86 + .24 * k).toFixed(3) + ')', op = (.42 + .58 * k).toFixed(2), tn = anim ? 'transform .2s, opacity .2s' : 'none', c = t._c || (t._c = {}); if (c.tn !== tn) { t.style.transition = tn; c.tn = tn; } if (c.tr !== tr) { t.style.transform = tr; c.tr = tr; } if (c.op !== op) { t.style.opacity = op; c.op = op; } var on = k > .5; if (c.on !== on) { t.classList.toggle('on', on); c.on = on; } }); ring.style.transform = 'rotate(' + (deg * 2.4).toFixed(1) + 'deg)'; }
     function put(deg, anim) { pvset(deg, anim); wheel.style.transition = anim ? 'transform .2s cubic-bezier(.25,.8,.3,1)' : 'none'; wheel.style.transform = 'translateZ(0) rotate(' + (-deg).toFixed(2) + 'deg)'; rot = deg; }
     function mark(i) { btns.forEach(function (b, k) { b.classList.toggle('on', k === i); }); }

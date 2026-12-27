@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '151';
+  var BUILD = '152';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   /* one number, two digits: 01 to 09, then 10, 11 — never 010 */
   function pad2(n) { n = Math.max(0, Math.floor(Number(n) || 0)); return n < 10 ? '0' + n : String(n); }
@@ -791,7 +791,7 @@ function teamsSheet() {
     var kinds = [['all', L('All', 'الكل')], ['tasks', L('Tasks', 'Tasks')], ['leaves', L('Leaves', 'الإجازات')], ['resign', L('Resignations', 'الاستقالات')]].filter(function (k) { return k[0] === 'all' || ev.some(function (e) { return e.p === k[0]; }); });
     if (kinds.length > 2) h += '<div class="chips">' + kinds.map(function (k) { return '<button class="chip' + (filters.act === k[0] ? ' on' : '') + '" data-f="act:' + k[0] + '">' + k[1] + '</button>'; }).join('') + '</div>';
     if (filters.act !== 'all') ev = ev.filter(function (e) { return e.p === filters.act; });
-    h += ev.length ? ev.slice(0, 8).map(function (e) { return '<button class="item" data-go="' + e.p + '"><div class="t">' + esc(e.txt) + '</div><div class="m">' + pill(e.st, T(e.k + e.st)) + '<span>' + esc(nameOf(e.who)) + '</span><span>' + I18N.ago(e.at) + '</span></div></button>'; }).join('') : (switched ? '' : EMPTY());
+    h += ev.length ? ev.slice(0, 8).map(function (e) { return '<button class="item" data-go="' + e.p + '"><div class="t">' + esc(e.txt) + '</div><div class="m">' + pill(e.st, T(e.k + e.st)) + '<span>' + esc(nameOf(e.who)) + '</span><span>' + I18N.ago(e.at) + '</span></div></button>'; }).join('') : EMPTY();
     return h;
   };
   /* ---------- deadlines view for tasks ---------- */
@@ -1669,6 +1669,7 @@ V.attend = function () {
     if (!inPanel) return;
     if (ORDER[cur] === 'staff' && !isAdm()) cur = 0;
     var stage = $('#stage'), id = ORDER[cur], old = [].slice.call(stage.querySelectorAll('.panel')).pop();
+    if (!id || !V[id]) { cur = 0; id = ORDER[0]; }   /* v152: never paint an unknown page over the old one */
     var pnum = pad2(cur + 1), pn = pnum.replace(/[0-9]/g, function (c) { return document.documentElement.lang === 'ar' ? AD[c] : c; });
     var p = document.createElement('div'); p.className = 'panel'; p.setAttribute('data-n', pn); p.innerHTML = '<div class="eyebrow"><span>' + pnum + ' / ' + (document.documentElement.lang === 'ar' ? T(id) : ENNAME[id]) + '</span></div>' + V[id]();
     var keep = old && old.dataset.id === id ? old.scrollTop : 0; p.dataset.id = id; p.dataset.n = pn;
@@ -1708,6 +1709,15 @@ V.attend = function () {
   /* decode the pin and owl art once, up front, so the first page turn never waits on an image */
   ['assets/pin.webp'].forEach(function (u) { var im = new Image(); im.decoding = 'async'; im.src = u; if (im.decode) im.decode().catch(function () {}); });
   function openPanel(anim) { inPanel = true; document.body.classList.add('inpanel'); render(anim || 'open'); }
+  /* v152: one door for the wheel and for its preview tiles. A wheel index that has no page behind it
+     used to set cur to -1, which painted nothing and left the wheel highlighting a page that never
+     opened: the tab looked changed and the content stayed. Now an unknown index is ignored and the
+     wheel is put back where the page actually is. */
+  function pickFromWheel(i, d) {
+    var ni = ORDER.indexOf(DIALORD[i]);
+    if (ni < 0 || !ORDER[ni]) { dset(DI(cur)); return; }
+    var was = cur; cur = ni; openPanel(was === cur ? 'open' : d || (ni > was ? 1 : -1));
+  }
   function showHub() { cur = 0; inPanel = true; document.body.classList.add('inpanel'); render('open'); dset(DI(0)); }
   
   function goto(i, dir) {
@@ -1727,6 +1737,9 @@ V.attend = function () {
 
   /* ---------- intro: poster owl, tap to move in until the eye becomes the lens ---------- */
   var AD = '0123456789', intro = { step: 4, N: 4 }, OW = 2064, FACE = [1032, 400], EYE = [959, 519], EYERING = 193;
+  /* v152: the attendance filter select assigns this, and it was never declared, so in strict mode that
+     change handler threw instead of filtering. */
+  var attFilter = 'all';
   function arDig(root) {
     return; var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n, list = [];
     while ((n = w.nextNode())) { var v = n.nodeValue; if (/[0-9]/.test(v) && v.indexOf('@') < 0 && !/^[\s+\d()-]{7,}$/.test(v) && !(n.parentNode.closest && n.parentNode.closest('script,style,textarea,input'))) list.push(n); }
@@ -2739,7 +2752,8 @@ V.attend = function () {
     me = Store.me() || me; await load(); me = (profiles.filter(function (p) { return p.id === me.id; })[0]) || me; chrome(); syncPushToken(false);
     if (me && me.role === 'admin') { if (ORDER.indexOf('staff') < 0) ORDER.push('staff'); if (DIALORD.indexOf('staff') < 0) DIALORD.push('staff'); }
     var items = DIALORD.map(function (id) { return { id: id, label: function () { return T(id); }, sub: function () { return id === 'home' ? '' : id === 'me' ? T('profile') : T('dial.tap'); } }; });
-    if (!dial) dial = Dial({ el: $('#dial'), items: items, index: DI(0), onCommit: function (i, d) { var was = cur; cur = ORDER.indexOf(DIALORD[i]); openPanel(was === cur ? 'open' : d); }, onTap: function () { openPanel('open'); }, onDrag: dragFollow, onDragEnd: dragRelease });
+    if (!dial) dial = Dial({ el: $('#dial'), items: items, index: DI(0), onCommit: function (i, d) { pickFromWheel(i, d); },
+      onPick: function (i) { pickFromWheel(i, 0); }, onTap: function () { openPanel('open'); }, onDrag: dragFollow, onDragEnd: dragRelease });
     else dset(DI(0));
     eyeState(); alertCheck();
     if (Store.mode === 'live') {
