@@ -1,6 +1,6 @@
-var C='shadows-crm-v155';
+var C='shadows-crm-v156';
 /* only what the app needs on open. Icons, join.html, results.html and the eye art are cached on first use instead. */
-var A=['./','index.html','css/bundle.min.css?v=155','js/bundle.min.js?v=155','assets/pin.webp?v=155','assets/owl-head.webp','assets/owl-wings.webp','assets/owl-plate.webp','assets/wordmark.webp','assets/favicon.png?v=155','manifest.webmanifest','assets/apple-touch-icon.png'];
+var A=['./','index.html','css/bundle.min.css?v=156','js/bundle.min.js?v=156','assets/pin.webp?v=156','assets/owl-head.webp','assets/owl-wings.webp','assets/owl-plate.webp','assets/wordmark.webp','assets/favicon.png?v=156','manifest.webmanifest','assets/apple-touch-icon.png'];
 /* one missing file must not abort the whole install: every URL is fetched on its own and failures are ignored */
 self.addEventListener('install',function(e){e.waitUntil(caches.open(C).then(function(c){return Promise.all(A.map(function(u){return fetch(u,{cache:'reload'}).then(function(r){if(r&&r.ok)return c.put(u,r)}).catch(function(){})}))}).then(function(){return self.skipWaiting()}))});
 self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(k){return Promise.all(k.filter(function(x){return x!==C&&x!=='shadows-fonts'}).map(function(x){return caches.delete(x)}))}).then(function(){return self.clients.claim()}).then(function(){return self.clients.matchAll({type:'window'})}).then(function(cl){cl.forEach(function(c){try{c.postMessage({v:C})}catch(x){}})}))});

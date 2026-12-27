@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '155';
+  var BUILD = '156';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   /* one number, two digits: 01 to 09, then 10, 11 — never 010 */
   function pad2(n) { n = Math.max(0, Math.floor(Number(n) || 0)); return n < 10 ? '0' + n : String(n); }
@@ -1376,9 +1376,17 @@ V.attend = function () {
        for an admin, and an employee's page showed whatever copy points_me carried in its own row. */
     var jobs = [Store.points.me(m), Store.points.board(m), Store.points.ledger(me.id, m), Store.points.settings()];
     if (isAdm()) jobs = jobs.concat([Store.points.summary(m), Store.list('point_rules'), Store.list('point_entries')]);
+    /* v156: an admin earns no points, so the admin's own ledger is always empty — which is why the
+       month's section read "nothing recorded" under a top-of-the-month figure. The admin reads the
+       team's month here, the same rows the ranking above is built from. */
+    var team = isAdm() ? teamPeople() : [];
+    if (team.length) jobs = jobs.concat([Promise.all(team.map(function (p) {
+      return Store.points.ledger(p.id, m).catch(function () { return []; });
+    }))]);
     return Promise.all(jobs).then(function (r) {
       PTS.me = r[0]; PTS.board = r[1] || []; PTS.ledger = r[2] || []; PTS.settings = r[3] || PTS.settings || null;
       if (isAdm()) { PTS.summary = r[4] || []; PTS.rules = r[5] || []; PTS.entries = r[6] || []; }
+      PTS.teamLedger = (r[7] || []).map(function (rows, i) { return { user_id: team[i].id, name: ptsName(team[i].id), rows: rows || [] }; });
       PTS.month = m; PTS.at = Date.now(); PTS.err = '';
       if (inPanel && ORDER[cur] === 'points') render(0);
       return true;
@@ -1415,7 +1423,7 @@ V.attend = function () {
     rows = rows || [];
     if (!rows.length) return '<p class="sub">' + L('Nothing recorded this month.', 'مفيش حاجة متسجلة الشهر ده.') + '</p>';
     return '<div class="plist">' + rows.map(function (r) {
-      var who = (r.actor && r.actor !== ownerId) ? esc(ptsName(r.actor)) : '';
+      var who = r.who ? esc(r.who) : (r.actor && r.actor !== ownerId) ? esc(ptsName(r.actor)) : '';
       var note = r.note ? esc(r.note) : '';
       var dev = r.cat === 'development';
       var title = (dev && r.ev === 'manual') ? L('Development record', 'سجل تطوير') : ptsEvName(r.ev);
@@ -1498,6 +1506,37 @@ V.attend = function () {
     });
     return { ex: ex, dev: dev };
   }
+  /* v156: the month, person by person. These rows add up to the total above them, and the top of the
+     month is one of these rows, so the section can no longer show a figure with nothing behind it. */
+  function ptsByPersonHtml(rows) {
+    var by = {};
+    (rows || []).forEach(function (r) {
+      var k = r.user_id || '?', v = Number(r.pts || 0), dev = (r.cat === 'development' || r.ev === 'suggestion');
+      by[k] = by[k] || { ex: 0, dev: 0 };
+      if (dev) by[k].dev += v; else by[k].ex += v;
+    });
+    var list = Object.keys(by).map(function (k) { return { id: k, ex: by[k].ex, dev: by[k].dev, tot: by[k].ex + by[k].dev }; })
+      .sort(function (a, b) { return b.tot - a.tot; });
+    if (!list.length) return '';
+    return '<div class="plist">' + list.map(function (r) {
+      return '<div class="prow"><span class="pdt"></span><span class="pnm">' + esc(ptsName(r.id)) +
+        '<small>' + L('execution ', 'تنفيذ ') + ptsSigned(r.ex) + ' · ' + L('development ', 'تطوير ') + ptsSigned(r.dev) + '</small></span>' +
+        '<b class="ppts' + (r.tot < 0 ? ' neg' : '') + '">' + ptsSigned(r.tot) + '</b></div>';
+    }).join('') + '</div>';
+  }
+  /* the entries the admins recorded this month, with their dates and their reasons */
+  function ptsEntriesHtml() {
+    var m = ptsMonth;
+    var rows = (PTS.entries || []).filter(function (e) { return e.month === m; })
+      .sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); }).slice(0, 8);
+    if (!rows.length) return '';
+    return '<h2 style="margin-top:16px">' + L('The entries recorded this month', 'القيد اللي اتسجل الشهر ده') + '</h2>' +
+      '<p class="m" style="color:var(--mut);margin:-6px 0 8px">' + L('Attendance and task points are counted in the figures above too.', 'نقاط الحضور والتاسكات داخلة في الأرقام اللي فوق كمان.') + '</p>' +
+      ptsLedgerHtml(rows.map(function (e) {
+        return { user_id: e.user_id, who: ptsName(e.user_id), ev: e.kind === 'suggestion' ? 'suggestion' : 'manual', pts: Number(e.points),
+          ts: e.created_at, note: e.reason, actor: e.created_by, cat: e.category || (e.kind === 'suggestion' ? 'development' : 'execution') };
+      }), null);
+  }
   function ptsSplitHtml(rows) {
     if (!rows || !rows.length) return '<p class="m" style="color:var(--mut);margin:0 0 14px">' + L('Nothing recorded this month yet.', 'لسه مفيش حاجة متسجلة الشهر ده.') + '</p>';
     var sp = ptsSplit(rows);
@@ -1524,7 +1563,18 @@ V.attend = function () {
     h += '<p class="m" style="color:var(--mut);margin:0 0 10px">' + L('The star is ranked on execution + development counted double, not on volume.', 'نجم الأسبوع بيتحسب على التنفيذ والتطوير، والتطوير بيتحسب مرتين. مش على كمية الشغل.') + '</p>';
     h += '<p class="m" style="color:var(--mut);margin:0 0 16px">' + L('Points are motivation only: no money, no bonus, no deduction from a salary.', 'النقاط للتحفيز بس: مفيش فلوس، ولا مكافأة، ولا خصم من المرتب.') + '</p>';
     h += ptsMyGroup(bd);
-    h += '<h2>' + L('Execution and development', 'تنفيذ وتطوير') + '</h2>' + ptsSplitHtml(PTS.ledger || []);
+    /* v156: the admin's own ledger is empty by design; on that screen the section is the month across
+       the team, and the rows below it are the same rows the figures are summed from. */
+    var splitRows = PTS.ledger || [];
+    if (isAdm() && (PTS.teamLedger || []).length) {
+      splitRows = [];
+      PTS.teamLedger.forEach(function (g) { (g.rows || []).forEach(function (x) { x.who = g.name; splitRows.push(x); }); });
+      splitRows.sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)); });
+    }
+    h += '<h2>' + L('Execution and development', 'تنفيذ وتطوير') + '</h2>' +
+      (isAdm() && splitRows.length ? '<p class="m" style="color:var(--mut);margin:-6px 0 8px">' + L('Every point this month, person by person. These are the rows the figures are added from.', 'كل نقطة الشهر ده، شخص بشخص. دي السطور اللي الأرقام بتتحسب منها.') + '</p>' : '') +
+      ptsSplitHtml(splitRows) +
+      (isAdm() && splitRows.length ? ptsByPersonHtml(splitRows) + ptsEntriesHtml() : '');
     if (isAdm()) {
       var top = bd.length ? bd[0] : null;
       h += '<div class="kpi red" style="margin:0 0 12px"><b class="pnum">' + (top ? ptsSigned(top.pts) : '-') + '</b><span>' + (top ? esc(ptsName(top.user_id)) + ' · ' + L('top of the month', 'أعلى نقاط الشهر') : L('nothing yet this month', 'لسه مفيش حاجة الشهر ده')) + '</span></div>';
