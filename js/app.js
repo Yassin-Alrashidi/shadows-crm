@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '150';
+  var BUILD = '151';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   /* one number, two digits: 01 to 09, then 10, 11 — never 010 */
   function pad2(n) { n = Math.max(0, Math.floor(Number(n) || 0)); return n < 10 ? '0' + n : String(n); }
@@ -2371,7 +2371,7 @@ V.attend = function () {
   }
   function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'materials') matForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
   function toggleLang() { I18N.set(I18N.lang === 'ar' ? 'en' : 'ar'); chrome(); if (me) { render(0); buildMenu(); dset(DI(cur)); } }
-  function chrome() { document.body.classList.toggle('signedin', !!me); applyText(); try { buildAuthExtras(); } catch (e) {} if (window.__theme) window.__theme(document.documentElement.getAttribute('data-theme') || 'light'); $('#applang').textContent = T('lang'); $('#authlang').textContent = T('lang'); $('#authgo').textContent = T('auth.go.in'); var rg = $('#reqgo'); if (rg) rg.textContent = T('auth.req.send'); var rr = $('#reqrole'); if (rr) { rr.children[0].textContent = T('role.employee'); rr.children[1].textContent = T('role.admin'); } var d = $('#demobar'); $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout'); if (Store.mode === 'demo' && me) { d.hidden = false; d.innerHTML = '<span>' + T('demo.bar') + '</span><button id="dreset">' + T('demo.reset') + '</button><button id="dexit">' + L('Exit the demo', 'خروج من التجريبي') + '</button>'; $('#dreset').onclick = function () { Store.resetDemo(); location.reload(); }; $('#dexit').onclick = function () { Store.exitDemo(); location.replace('index.html'); }; } else d.hidden = true; var nab = $('#newaccbtn'); if (nab) nab.hidden = Store.mode === 'demo'; }
+  function chrome() { document.body.classList.toggle('signedin', !!me); applyText(); try { buildAuthExtras(); } catch (e) {} if (window.__theme) window.__theme(document.documentElement.getAttribute('data-theme') || 'light'); $('#applang').textContent = T('lang'); $('#authlang').textContent = T('lang'); $('#authgo').textContent = T('auth.go.in'); var rg = $('#reqgo'); if (rg) rg.textContent = T('auth.req.send'); var rr = $('#reqrole'); if (rr) { rr.children[0].textContent = T('role.employee'); rr.children[1].textContent = T('role.admin'); } var d = $('#demobar'); $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout'); if (Store.mode === 'demo' && me) { d.hidden = false; d.innerHTML = '<span>' + T('demo.bar') + '</span><button id="dreset">' + T('demo.reset') + '</button><button id="dexit">' + L('Exit the demo', 'خروج من التجريبي') + '</button>'; $('#dreset').onclick = function () { Store.resetDemo(); location.reload(); }; $('#dexit').onclick = function () { Store.exitDemo(); location.replace('index.html'); }; } else d.hidden = true; var nab = $('#newaccbtn'); if (nab) nab.hidden = Store.inDemo() && !!me; var db = $('#demobtn'); if (db) db.hidden = Store.inDemo() && !!me; }
   function theme(t) { document.documentElement.setAttribute('data-theme', t); try { localStorage.setItem('crm.theme', t); } catch (e) {} [].forEach.call(document.querySelectorAll('meta[name=theme-color]'), function (m) { m.removeAttribute('media'); m.setAttribute('content', t === 'dark' ? '#0E0E10' : '#FFFFFF'); }); var b = $('#apptheme'); if (b) b.textContent = t === 'dark' ? (I18N.lang === 'ar' ? 'الوضع الفاتح' : 'Light mode') : (I18N.lang === 'ar' ? 'الوضع الليلي' : 'Dark mode'); }
   $('#apptheme').onclick = function () { theme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); };
   window.__theme = theme; theme(document.documentElement.getAttribute('data-theme') || 'light');
@@ -2648,7 +2648,12 @@ V.attend = function () {
     });
     var er = $('#autherr'); if (er) er.textContent = '';
   }
-  async function logout() { syncPushToken(true); document.body.classList.remove('intro'); Store.realtime.stop(); try { localStorage.removeItem('crm.entered'); } catch (e) {} await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); clearSession(); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; try { clearAuthForms(); } catch (e) {} chrome(); try { document.dispatchEvent(new CustomEvent('crm:session')); } catch (e) {} }
+  async function logout() {
+    syncPushToken(true); document.body.classList.remove('intro'); Store.realtime.stop(); try { localStorage.removeItem('crm.entered'); } catch (e) {}
+    /* v151: signing out of the demo leaves the demo. The sticky flag used to survive the sign-out,
+       so the person came back to the demo on every reload with New account gone and no way out. */
+    if (Store.inDemo()) { try { Store.exitDemo(); } catch (e0) {} } else { await Store.signOut(); }
+    me = null; inPanel = false; document.body.classList.remove('inpanel'); clearSession(); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; try { clearAuthForms(); } catch (e) {} chrome(); try { document.dispatchEvent(new CustomEvent('crm:session')); } catch (e) {} }
 
   /* ---------- first-open gate: notifications + microphone (it can never block the way in) ---------- */
   var gateDenied = {}, GATE_WAIT = 1200;
@@ -2767,6 +2772,9 @@ V.attend = function () {
 
   /* ---------- boot ---------- */
   (async function () {
+    /* v151: whatever happens below, the splash must not stay on the screen. A swap in flight, a stale
+       bundle or an error used to leave it sitting over the sign-in card. */
+    setTimeout(function () { var b = $('#boot'); if (b) { try { b.remove(); } catch (e) {} } }, 3000);
     chrome();
     var chosen = false, hasTok = false;
     if (Store.inDemo()) {
@@ -2798,5 +2806,5 @@ V.attend = function () {
         location.reload();
       });
     }
-  })();
+  })().catch(function () { var b = $('#boot'); if (b) { try { b.remove(); } catch (e) {} } try { $('#auth').hidden = false; } catch (e) {} });
 })();

@@ -110,7 +110,9 @@ html[lang=en] h2{text-transform:uppercase;font-size:14px;letter-spacing:.12em;co
 .bc .l{font-family:'Chakra Petch',Archivo,sans-serif;font-size:11px;letter-spacing:.18em;color:#ff6b74;margin-bottom:6px}
 .starcard{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid rgba(240,176,64,.45);border-radius:16px;padding:12px 14px;margin-bottom:12px}
 .starcard img{width:44px;height:44px;filter:drop-shadow(0 0 12px rgba(225,24,39,.7))}
-.starcard small{color:#f0b040;font-family:'Chakra Petch',Archivo,sans-serif;letter-spacing:.14em}
+.starcard small{color:#f0b040;font-family:'Chakra Petch',Archivo,'Cairo',sans-serif;letter-spacing:.14em}
+/* v151: Chakra Petch and Archivo carry no Arabic, so «نجم الأسبوع» came out as boxes. Cairo has it. */
+html[lang=ar] .starcard small{font-family:'Cairo',sans-serif;letter-spacing:0;font-weight:700}
 .vbox{display:flex;align-items:center;gap:10px;margin:6px 0 12px}.vbox .vt{color:var(--ash);font-variant-numeric:tabular-nums}
 .btn.rec{background:var(--crimson);border-color:var(--red)}
 .btn svg{vertical-align:-4px;margin-inline-end:6px}

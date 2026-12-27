@@ -134,6 +134,9 @@
 @media (min-width:1000px){
   html[dir=rtl] #side{left:auto!important;right:0!important;border-inline-end:0;border-inline-start:1px solid var(--ln)}
   html[dir=rtl] body .panel{left:0!important;right:252px!important}
+  /* v151: with the rail on the right, the floating stack sat underneath it: the search, the add and
+     the chat bubble were invisible and unclickable in Arabic. The stack moves to the page side. */
+  html[dir=rtl] #addb,html[dir=rtl] #searchfab,html[dir=rtl] #chatfab{inset-inline-end:auto!important;right:auto!important;left:36px!important}
   /* the side panel mirrors: it hangs off the left edge of the content and parks off-screen to the left,
      so it can never sit on top of the rail */
   html[dir=rtl] body #sheet{left:0!important;right:auto!important;transform:translateX(-105%)!important;
@@ -168,4 +171,16 @@ html body #chatfab em{left:auto!important;right:-4px!important}
   html body #chatfab{right:36px!important;bottom:28px!important;width:52px!important;height:52px!important}
   html body #addb{right:36px!important;bottom:92px!important;width:52px!important;height:52px!important}
   html body #searchfab{right:36px!important;bottom:156px!important;width:52px!important;height:52px!important}
+}
+
+/* v151: on a 900 to 1000 pixel tall screen the rail's list was taller than the rail, so the last group
+   heading and the last items were cut off, and the rail hides its scrollbar so nothing showed there was
+   more. Tighter spacing at those heights fits all fourteen items and five headings. */
+@media (min-width:1000px) and (max-height:1000px){
+  #side{padding:12px 12px 10px}
+  #side .sbrand{padding:0 10px 10px;margin-bottom:6px}
+  #side .snav{gap:1px;padding:0}
+  #side .sn{padding:7px 12px}
+  #side .ssec{margin:8px 0 2px}
+  #side .sfoot{padding:8px 4px 0;margin-top:4px}
 }
