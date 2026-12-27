@@ -4,8 +4,10 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '149';
+  var BUILD = '150';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  /* one number, two digits: 01 to 09, then 10, 11 — never 010 */
+  function pad2(n) { n = Math.max(0, Math.floor(Number(n) || 0)); return n < 10 ? '0' + n : String(n); }
   var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'inbox', 'chat', 'expenses', 'salary', 'points', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
   var DIALORD = ['inbox', 'salary', 'expenses', 'assets', 'resign', 'me', 'home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'points'];
@@ -1667,8 +1669,9 @@ V.attend = function () {
     if (!inPanel) return;
     if (ORDER[cur] === 'staff' && !isAdm()) cur = 0;
     var stage = $('#stage'), id = ORDER[cur], old = [].slice.call(stage.querySelectorAll('.panel')).pop();
-    var p = document.createElement('div'); p.className = 'panel'; p.setAttribute('data-n', ('0' + (cur + 1)).replace(/[0-9]/g, function (c) { return document.documentElement.lang === 'ar' ? AD[c] : c; })); p.innerHTML = '<div class="eyebrow"><span>0' + (cur + 1) + ' / ' + (document.documentElement.lang === 'ar' ? T(id) : ENNAME[id]) + '</span></div>' + V[id]();
-    var keep = old && old.dataset.id === id ? old.scrollTop : 0; p.dataset.id = id; p.dataset.n = ('0') + (I18N.lang === 'ar' ? AD[cur + 1] : (cur + 1));
+    var pnum = pad2(cur + 1), pn = pnum.replace(/[0-9]/g, function (c) { return document.documentElement.lang === 'ar' ? AD[c] : c; });
+    var p = document.createElement('div'); p.className = 'panel'; p.setAttribute('data-n', pn); p.innerHTML = '<div class="eyebrow"><span>' + pnum + ' / ' + (document.documentElement.lang === 'ar' ? T(id) : ENNAME[id]) + '</span></div>' + V[id]();
+    var keep = old && old.dataset.id === id ? old.scrollTop : 0; p.dataset.id = id; p.dataset.n = pn;
     [].slice.call(stage.querySelectorAll('.panel')).forEach(function (x) { if (x !== old) x.remove(); });
     stage.appendChild(p); p.scrollTop = keep;
     $('#addb').hidden = !QUICK[id] || (id === 'tasks' || id === 'clients' ? !isMgr() : (id === 'materials' && !isAdm()));
@@ -1780,7 +1783,7 @@ V.attend = function () {
   function buildMenu() {
     $('#menulist').innerHTML = sectionsFor().map(function (sec) {
       return '<div class="msec" role="presentation">' + esc(sec.label) + '</div>' + sec.items.map(function (it) {
-        return '<button class="menuitem' + (inPanel && cur === it.i ? ' on' : '') + '" data-mi="' + it.i + '"><span class="mn">0' + (it.i + 1) + '</span><span class="mi">' + esc(it.label) + navBadgeHtml(it.id) + '</span></button>';
+        return '<button class="menuitem' + (inPanel && cur === it.i ? ' on' : '') + '" data-mi="' + it.i + '"><span class="mn">' + pad2(it.i + 1) + '</span><span class="mi">' + esc(it.label) + navBadgeHtml(it.id) + '</span></button>';
       }).join('');
     }).join('');
     $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout');
