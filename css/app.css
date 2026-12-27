@@ -173,7 +173,7 @@ html[lang=ar] .panel h2{letter-spacing:.02em;font-size:14px;text-transform:none}
 /* ===== v9: art-directed poster system ===== */
 :root{--ink:#050405;--ember:#ff3a3f;--blood:#5a0a12;--ruby:#c4121f;--hair:rgba(225,24,39,.38);--mono:'Chakra Petch','Archivo',monospace;--head:'Archivo','Cairo',sans-serif}
 html,body{background:var(--ink)}
-body::after{content:"";position:fixed;inset:0;z-index:100;pointer-events:none;background:url(../assets/grain.png);opacity:.22;mix-blend-mode:overlay}
+body::after{content:"";position:fixed;inset:0;z-index:100;pointer-events:none;background:url(../assets/grain.webp);opacity:.22;mix-blend-mode:overlay}
 #hubbg{background:radial-gradient(55% 38% at 50% 50%,rgba(225,24,39,.38),rgba(120,8,20,.18) 45%,transparent 72%),radial-gradient(90% 60% at 50% 110%,#2a050a,transparent 70%),var(--ink)}
 #hubbg img{opacity:.30;width:150vmax;mix-blend-mode:screen}
 #hubbg:after{content:"";position:absolute;inset:0;background:radial-gradient(75% 60% at 50% 50%,transparent 40%,var(--ink) 100%)}

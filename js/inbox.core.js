@@ -93,10 +93,18 @@
   /* ---------------------------------------------------------------- demo
      كل ده متألف للعرض. الأسماء واللينكات مش حقيقية، واللينكات على .example. */
 
+  /* demo fixtures follow the app language for their labels; the message bodies stay as the
+     clients wrote them, which is what an Egyptian agency sees anyway */
+  const L2 = (en, ar) => {
+    let l = 'ar';
+    try { l = (typeof window !== 'undefined' && window.I18N && window.I18N.lang) || localStorage.getItem('crm.lang') || 'ar'; } catch (e) {}
+    return l === 'ar' ? ar : en;
+  };
+
   const DEMO_BRANDS = [
-    { id: 'b_zaytoun', name: 'زيتون', subtitle: 'مطعم · الشيخ زايد', channels: ['whatsapp', 'instagram'], demo: true },
-    { id: 'b_noir', name: 'NOIR', subtitle: 'عطور · أونلاين', channels: ['instagram', 'tiktok'], demo: true },
-    { id: 'b_sallam', name: 'سلّم', subtitle: 'كافيه · المعادي', channels: ['instagram', 'tiktok'], demo: true }
+    { id: 'b_zaytoun', name: L2('Zeitoun', 'زيتون'), subtitle: L2('Restaurant · Sheikh Zayed', 'مطعم · الشيخ زايد'), channels: ['whatsapp', 'instagram'], demo: true },
+    { id: 'b_noir', name: 'NOIR', subtitle: L2('Fragrance · online', 'عطور · أونلاين'), channels: ['instagram', 'tiktok'], demo: true },
+    { id: 'b_sallam', name: L2('Sallam', 'سلّم'), subtitle: L2('Cafe · Maadi', 'كافيه · المعادي'), channels: ['instagram', 'tiktok'], demo: true }
   ];
 
   const DEMO_THREADS = [

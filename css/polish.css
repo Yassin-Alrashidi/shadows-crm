@@ -33,7 +33,11 @@ html[lang=ar] .panel h2{letter-spacing:0!important;font-size:15px!important}
 .empty img{width:58px!important;height:58px!important;border-radius:50%;opacity:.3!important;margin:0 auto 12px!important}
 /* v45 avatars, members, calendar */
 .av{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;color:#fff;font:700 12px 'Cairo','Archivo',sans-serif;flex:none;box-shadow:0 0 0 2px var(--bg)}
-.avs{display:flex}.avs .av+.av{margin-inline-start:-8px}
+.avs{display:flex}
+/* v142 fix: at -8px the next circle covered the letter of the one under it, so a stack of
+   three initials read as one clipped blob. -5px keeps every letter clear and the ring separates
+   the circles. */
+.avs .av+.av{margin-inline-start:-5px}
 .cmeta{display:flex;align-items:center;justify-content:space-between;margin-top:10px;color:var(--mut);font-size:12.5px}
 .pick,.avl{display:flex;flex-wrap:wrap;gap:8px}
 .pk{display:inline-flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border:1px solid var(--ln)!important;border-radius:999px!important;background:var(--bg)!important;color:var(--fg)!important;font:600 13.5px 'Cairo','Archivo',sans-serif;text-align:start}
@@ -226,7 +230,8 @@ html body .panel .grid .kpi.red span{color:#fff!important}
 .grid{grid-template-columns:1fr 1fr}
 .bc,.bc *,.item .t,.item .nd,.starcard .t,.card .m,.note .t,.note .nd,textarea,input{unicode-bidi:plaintext}
 .bc{text-align:start}
-.panel{padding-bottom:190px!important}
+/* clear the fixed quick-action stack (search, add, chat) so the last row of any list can scroll above it */
+.panel{padding-bottom:calc(var(--sab) + 220px)!important}
 .panel h2:after{display:none!important}
 .panel::after{display:none!important}
 .panel h2{font-size:13px;letter-spacing:.16em;color:var(--mut);text-transform:uppercase;margin:22px 0 10px}
@@ -472,3 +477,119 @@ button.prow:active{background:var(--soft)}
 
 /* v140: the floor pill in the points list was clipping its Arabic text */
 .prow .pill{white-space:nowrap;letter-spacing:0;overflow:visible;flex:0 0 auto;padding:3px 11px}
+/* the chip's column is always reserved, so a row does not move sideways when the chip appears */
+.prow .pill.off{visibility:hidden}
+
+/* v141: the group table on the points page, the 8-week trend, the delivery block */
+.glist{display:flex;flex-direction:column;gap:12px;margin:0 0 6px}
+.gcard{border:1px solid var(--ln);border-radius:18px;padding:14px 16px;background:var(--bg);box-shadow:var(--sh1)}
+html[data-theme=dark] .gcard{background:var(--soft);border-color:var(--ln)}
+/* people with no team are not a team: kept apart from the ranked list, no rank badge */
+.gsep{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair)}
+.gcard.me{border-color:#E11827!important}
+.ghead{display:flex;align-items:center;gap:10px}
+.ghead b{flex:1;font-weight:800;font-size:16px}
+.grk{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:800 12px Archivo,'Cairo',sans-serif;background:var(--soft);color:var(--mut);flex:none}
+.grk.top{background:#E11827;color:#fff}
+.gtot{font:900 20px Archivo,'Cairo',sans-serif;letter-spacing:-.02em}
+.gsub{display:block;color:var(--mut);font-size:12px;margin:2px 0 8px}
+.gcard .plist .prow{border-top:1px solid var(--hair)}
+.trend .bars{display:flex;align-items:flex-end;gap:6px;height:110px;margin:6px 0 0}
+.trend .tbar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px;min-width:0}
+.trend .tbar i{display:block;width:100%;max-width:26px;border-radius:6px 6px 3px 3px;background:#E11827;min-height:3px}
+.trend .tbar.neg i{background:#7A1016}
+.trend .tbar.zero i{background:var(--ln)}
+.trend .tbar b{font:800 11px Archivo,'Cairo',sans-serif;color:var(--mut)}
+.trend .tbar span{font:600 10px Archivo,'Cairo',sans-serif;color:var(--ash);white-space:nowrap}
+
+/* v142: the leader chip, and the specialism under a name in the points list */
+.lchip{display:inline-block;font:800 10px 'Cairo',Archivo,sans-serif;letter-spacing:.02em;padding:2px 9px;border-radius:999px;background:rgba(225,24,39,.10);color:#E11827;border:1px solid rgba(225,24,39,.32);vertical-align:middle;white-space:nowrap}
+html[data-theme=dark] .lchip{background:rgba(225,24,39,.22);color:#FF8A92;border-color:rgba(225,24,39,.5)}
+.prow .pnm small{display:block;font-weight:400;font-size:11px;color:var(--ash);margin-top:2px}
+
+/* v142: a specialism or team name in its list reads as a name, not as small print.
+   At 15px regular the Arabic «نت» in «مونتاج» reads as «موتاج» */
+html body #sheet .card .fld input{font-size:16px;font-weight:700}
+
+/* v142 fix: the member chips inside a team card stacked the name over the
+   specialism in a box only as wide as the longer line, so with a 999px radius
+   each one rendered as a red blob. One line, natural width, real pill. */
+html body #sheet .pick{align-items:flex-start!important}
+html body #sheet .pick .pk.tmchip{flex:0 0 auto!important;min-width:0!important;display:inline-flex!important;
+  align-items:center!important;border-radius:999px!important;padding:7px 14px!important;line-height:1.2}
+html body #sheet .pick .pk.tmchip>span{white-space:nowrap;text-align:start}
+html body #sheet .pick .pk.tmchip small{display:inline!important;font-size:11.5px!important;font-weight:500!important;
+  margin:0!important;margin-inline-start:6px!important;white-space:nowrap;opacity:.92}
+
+
+/* ===== audit round: the way in, the shell, and the small print ===== */
+/* the login screen carries a real route to a human, and nothing else */
+/* the three sign-in forms I added keep their status line out of the layout until it has something to say */
+#reqform .err:empty,#forgotform .err:empty,#recoverform .err:empty{min-height:0;margin:0}
+.authhelp{display:flex;flex-direction:column;gap:5px;align-items:center;margin:16px 0 6px;font-size:12.5px;color:var(--mut)}
+.authhelp .ah-t{font-weight:700;color:var(--fg)}
+.authhelp .ah-l{color:var(--mut);text-decoration:underline;text-underline-offset:3px;direction:ltr;word-break:break-all}
+.authhelp .ah-l:hover{color:var(--fg)}
+/* show-password */
+.fld.haseye{position:relative}
+.fld.haseye input{padding-inline-end:48px}
+.fld.haseye .eye{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);width:36px;height:36px;border-radius:10px;display:grid;place-items:center;color:var(--mut);background:none;border:0;cursor:pointer}
+.fld.haseye .eye.on{color:var(--red)}
+/* the field a message is about is marked */
+input.bad,textarea.bad,select.bad{border-color:#E11827!important;box-shadow:0 0 0 1px rgba(225,24,39,.3)}
+/* the menu list scrolls, the controls under it stay reachable */
+#menu{overflow:hidden}
+#menulist{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch}
+#menu .menufoot{flex:none;position:relative}
+.dlogins{display:block;margin-top:4px;font:600 10.5px 'Archivo',sans-serif;opacity:.62;letter-spacing:.02em}
+/* the app shell belongs to someone who is signed in */
+body:not(.signedin) #burger,body:not(.signedin) #menu,body:not(.signedin) #menubg,body:not(.signedin) #side,body:not(.signedin) #chatfab,body:not(.signedin) #addb,body:not(.signedin) #searchfab,body:not(.signedin) .dialwrap,body:not(.signedin) #dialcap,body:not(.signedin) #cands{display:none!important}
+/* the teams and add-employee cards are not people */
+html body .panel .dgrid>.staffact{grid-column:1/-1}
+
+/* on a short screen the login card tightens so the whole way in, help route included, fits one screen */
+@media (max-height:920px){
+  #auth .authwings{max-height:150px!important;height:auto!important}
+  #auth .authcard{padding-top:14px}
+  #auth .authtag{margin:4px 0 8px}
+  #auth .authhelp{margin:10px 0 2px;gap:3px}
+  #auth .authcard .btn.big{margin-bottom:6px}
+  /* the sign-up form carries a name field now: an empty status line stops reserving height, so the
+     whole form, back button included, still fits one phone screen */
+  #reqform .fld{margin-bottom:10px}
+  #reqform .sub{margin-bottom:10px!important}
+}
+
+/* ---------- v143: the points page reads as one column ----------
+   Measured on element boxes at 390, not by eye. Two sources of dead space:
+   the big number got a 1.9 line box from the Arabic font's normal leading, so a
+   one-line card was 144px tall around 38px of type; and every ranking row put 24px
+   of padding around two short lines. Scoped to the points panel so no other screen moves. */
+html body .panel[data-id=points] .kpi{padding:14px 16px!important}
+html body .panel[data-id=points] .kpi b{line-height:1.1!important;margin-bottom:2px!important}
+html body .panel[data-id=points] .kpi span{line-height:1.3!important}
+html body .panel[data-id=points] .two3 .kpi b{line-height:1.15!important}
+html body .panel[data-id=points] .prow{padding:8px 2px!important}
+html body .panel[data-id=points] .prow.me{padding-inline:10px!important}
+html body .panel[data-id=points] .prow .pnm{line-height:1.3!important}
+html body .panel[data-id=points] .prow .pnm small{line-height:1.35!important;margin-top:1px!important}
+/* the off-pill is gone from the DOM now; this keeps an older cached bundle from reserving its width */
+html body .panel[data-id=points] .prow .pill.off{display:none!important}
+
+/* ---------- v144: the check-in button answers the tap ----------
+   The write takes a moment on a slow phone, and the button used to sit there looking untouched
+   until the next repaint, so people pressed again. It now has a pending state of its own (dimmed,
+   with a pulsing dot) and then the confirmed state, with no panel change. */
+#attbtn.is-pending{opacity:.72;cursor:progress}
+#attbtn.is-pending::after{content:'';display:inline-block;width:.42em;height:.42em;margin-inline-start:.5em;border-radius:50%;background:currentColor;vertical-align:middle;animation:attpulse .9s ease-in-out infinite}
+#attbtn.is-done{opacity:.9}
+@keyframes attpulse{0%,100%{opacity:.2}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){#attbtn.is-pending::after{animation:none;opacity:.8}}
+
+/* ---------- v148: the navigation reads in groups ---------- */
+#menulist .msec{margin:14px 0 6px;font:700 11px 'Archivo',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);opacity:.85}
+html[lang=ar] #menulist .msec{font:700 12px Cairo;letter-spacing:0;text-transform:none}
+#menulist .msec:first-child{margin-top:2px}
+#snav .ssec{margin:12px 0 4px;padding:0 10px;font:700 10px 'Archivo',sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);opacity:.75}
+html[lang=ar] #snav .ssec{font:700 11px Cairo;letter-spacing:0;text-transform:none}
+#snav .ssec:first-child{margin-top:2px}

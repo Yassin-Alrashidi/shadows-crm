@@ -8,7 +8,9 @@
   var C = root.ShadowsInboxCore;
   if (!C) return;
 
-  var AR = function () { try { return (root.I18N && root.I18N.lang) || (localStorage.getItem('crm.lang') || 'ar') === 'ar'; } catch (e) { return true; } };
+  /* the app language as a value: the old form returned the string 'en', which is truthy,
+     so the module stayed Arabic inside an English app */
+  var AR = function () { try { var l = (root.I18N && root.I18N.lang) || localStorage.getItem('crm.lang') || 'ar'; return l === 'ar'; } catch (e) { return true; } };
   var L = function (en, ar) { return AR() ? ar : en; };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function pad(n) { return (n < 10 ? '0' : '') + n; }

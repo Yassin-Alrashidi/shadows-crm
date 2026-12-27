@@ -92,15 +92,34 @@
   }
 
   function paint() {
-    if (!MQ.matches) { document.body.classList.remove('desk'); unwrapLists(); return; }
+    var a = api();
+    /* v143: the rail is part of a session. With nobody signed in it is not built and not kept. */
+    if (!MQ.matches || !a || !a.signed()) {
+      document.body.classList.remove('desk');
+      unwrapLists();
+      var dead = document.getElementById('side');
+      if (dead && (!a || !a.signed())) dead.remove();
+      return;
+    }
     document.body.classList.add('desk');
-    var a = api(); if (!a) return;
     rail();
-    var order = a.order() || [], cur = a.cur(), h = '';
-    for (var i = 0; i < order.length; i++) {
-      var id = order[i];
-      h += '<button class="sn' + (i === cur ? ' on' : '') + '" type="button" data-i="' + i + '">' +
-        svg(id) + '<span>' + (a.label(id) || FALLBACK[id] || id) + '</span></button>';
+    var order = a.order() || [], cur = a.cur(), h = '', secs = a.sections ? a.sections() : null;
+    /* v148: the rail carries the same groups the menu does */
+    if (secs && secs.length) {
+      for (var g = 0; g < secs.length; g++) {
+        h += '<div class="ssec">' + secs[g].label + '</div>';
+        for (var k = 0; k < secs[g].items.length; k++) {
+          var it = secs[g].items[k];
+          h += '<button class="sn' + (it.i === cur ? ' on' : '') + '" type="button" data-i="' + it.i + '">' +
+            svg(it.id) + '<span>' + (it.label || FALLBACK[it.id] || it.id) + '</span></button>';
+        }
+      }
+    } else {
+      for (var i = 0; i < order.length; i++) {
+        var id = order[i];
+        h += '<button class="sn' + (i === cur ? ' on' : '') + '" type="button" data-i="' + i + '">' +
+          svg(id) + '<span>' + (a.label(id) || FALLBACK[id] || id) + '</span></button>';
+      }
     }
     var nav = document.getElementById('snav');
     if (nav && nav.innerHTML !== h) nav.innerHTML = h;
@@ -126,6 +145,8 @@
   }
 
   document.addEventListener('crm:render', function () { try { paint(); } catch (e) {} });
+  /* login and logout both change whether there is a rail at all */
+  document.addEventListener('crm:session', function () { try { paint(); } catch (e) {} });
   if (MQ.addEventListener) MQ.addEventListener('change', paint);
   else if (MQ.addListener) MQ.addListener(paint);
   window.addEventListener('resize', function () { clearTimeout(timer); timer = setTimeout(paint, 160); });

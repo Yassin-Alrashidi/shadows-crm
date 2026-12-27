@@ -45,7 +45,7 @@
   html body .panel{
     left:252px!important;right:0!important;top:0!important;bottom:0!important;
     max-width:1200px!important;margin-inline:auto!important;
-    padding:34px 44px 64px!important;border-radius:0!important;
+    padding:34px 110px 236px 44px!important;border-radius:0!important;
   }
   html body .panel h1{font-size:38px!important;margin-bottom:10px!important}
   html body .panel .sub{max-width:760px}
@@ -66,7 +66,7 @@
   html body .panel .board .note{margin:0!important;height:100%}
 
   /* card lists (clients, leaves, expenses, assets, resignations, employees) */
-  html body .panel .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-bottom:10px;align-items:start}
+  html body .panel .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-bottom:10px;align-items:stretch}
   html body .panel .dclients{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
   html body .panel .dgrid>.item{margin:0!important;height:100%}
 
@@ -96,4 +96,76 @@
 
   html body #toast{top:22px}
   .authcard{max-width:420px}
+}
+
+/* v142 fix: at 1440 the sheet was flush against the viewport edge with its
+   content 28px from the glass, and its cards had no side padding, so labels and
+   inputs read as sliced. It now sits inside the viewport with a margin, anchored
+   on the inline-end side so Arabic gets the same treatment on its own side, and
+   the cards keep their own padding. Text that sits on the dark panel itself is
+   light; text inside a card keeps the app's normal colours. */
+@media (min-width:900px){
+  html body #sheet{
+    left:auto!important;right:auto!important;
+    inset-inline-start:auto!important;inset-inline-end:16px!important;
+    top:14px!important;bottom:14px!important;height:auto!important;
+    width:min(560px,calc(100vw - 32px))!important;max-width:calc(100vw - 32px)!important;
+    border-radius:20px!important;padding:26px 22px 40px!important;color:#F2F0F1
+  }
+  html body #sheet:not(.on){transform:translateX(105%)!important}
+  html[dir=rtl] body #sheet:not(.on){transform:translateX(-105%)!important}
+  html body #sheet.on{transform:translateX(0)!important}
+  html body #sheet .card{padding:16px 14px!important;border-radius:14px!important;color:var(--fg)!important}
+  /* the light cards inside the dark panel: their numbers were inheriting the panel's light text.
+     .kpi.red keeps its dark gradient, so its own text stays light. */
+  html body #sheet .kpi:not(.red),html body #sheet .kpi:not(.red) b,html body #sheet .kpi:not(.red) span{color:var(--fg)!important}
+  html body #sheet .kpi.red b{color:#ff4a52!important}
+  html body #sheet .kpi.red span{color:rgba(255,255,255,.72)!important}
+  html body #sheet h2{color:#F2F0F1!important}
+  html body #sheet :is(.sub,.m,small,.gsub,h3):not(.card *):not(.prow *){color:#ADA6AF!important}
+  html body #sheet .prow .pnm,html body #sheet .prow small{color:#EDEAEC!important}
+  html body #sheet .prow small,html body #sheet .prow .pdt{color:#D5D1D8!important}
+  html body #sheet .prow small{font-size:11.5px!important;font-weight:500!important}
+  html body #sheet .prow .ppts:not(.neg),html body #sheet .prow .pnum{color:#EDEAEC!important}
+}
+
+
+/* audit fix: the rail follows the writing direction, and the page moves with it */
+@media (min-width:1000px){
+  html[dir=rtl] #side{left:auto!important;right:0!important;border-inline-end:0;border-inline-start:1px solid var(--ln)}
+  html[dir=rtl] body .panel{left:0!important;right:252px!important}
+  /* the side panel mirrors: it hangs off the left edge of the content and parks off-screen to the left,
+     so it can never sit on top of the rail */
+  html[dir=rtl] body #sheet{left:0!important;right:auto!important;transform:translateX(-105%)!important;
+    border-left:1px solid var(--ln)!important;border-right:2px solid rgba(225,24,39,.55)!important;
+    box-shadow:40px 0 80px -24px rgba(0,0,0,.8)!important}
+  html[dir=rtl] body #sheet.on{transform:translateX(0)!important}
+  html[dir=rtl] body .panel[data-id="points"],html[dir=rtl] body .panel[data-id="tasks"]{padding-left:150px!important;padding-right:44px!important}
+  body:not(.signedin) #side{display:none!important}
+}
+
+/* ===== the panel clears the fixed quick-action stack (search, add, chat) ===== */
+/* measured: phone stack top is sab + 202px, desktop stack is 122px tall pinned to the physical right edge */
+html body .panel{padding-bottom:calc(var(--sab) + 220px)!important}
+@media (min-width:900px){
+  html body .panel{padding-bottom:236px!important;padding-right:110px!important}
+}
+
+/* ---------- v147: the three floating buttons are one stack on one side ----------
+   Yassin's rule is that every screen's add button sits directly above the chat bubble, same size,
+   one stack. The add and search buttons were pinned to the physical right while the chat bubble used
+   a logical inset, so in Arabic (right-to-left) the bubble landed on the opposite side and the +
+   floated above empty space. All three are now on the same physical side at the same size, and the
+   order from the bottom is chat, then add, then search, with a 12px gap between them.
+   Phone: 52px each at 22 / 86 / 150 from the bottom. Wide: 52px each at 28 / 92 / 156. */
+html body #chatfab,html body #addb,html body #searchfab{inset-inline-end:auto!important;left:auto!important;right:16px!important;top:auto!important;width:52px!important;height:52px!important}
+html body #chatfab{bottom:calc(var(--sab) + 22px)!important}
+html body #addb{bottom:calc(var(--sab) + 86px)!important}
+html body #searchfab{bottom:calc(var(--sab) + 150px)!important}
+/* the unread count rides the bubble's own corner, on the same physical side in both languages */
+html body #chatfab em{left:auto!important;right:-4px!important}
+@media (min-width:1000px){
+  html body #chatfab{right:36px!important;bottom:28px!important;width:52px!important;height:52px!important}
+  html body #addb{right:36px!important;bottom:92px!important;width:52px!important;height:52px!important}
+  html body #searchfab{right:36px!important;bottom:156px!important;width:52px!important;height:52px!important}
 }

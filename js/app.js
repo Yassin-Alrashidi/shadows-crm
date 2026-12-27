@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '140';
+  var BUILD = '149';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   var ORDER = ['home', 'tasks', 'attend', 'leaves', 'clients', 'materials', 'inbox', 'chat', 'expenses', 'salary', 'points', 'assets', 'resign', 'me'];
   /* wheel order: Home sits in the middle, next pages go right, previous pages go left */
@@ -30,14 +30,85 @@
 
 
   /* ---------- teams, client members, leave calendar ---------- */
-  var TEAMS_LIVE = false, NOTES_LIVE = false, SQL16 = false, SQL17 = false;   /* true once the teams table exists; the team list is whatever the admin creates, nothing is pre-made */
-  var teamIds = function (tid) { return profiles.filter(function (p) { return p.team === tid && !p.disabled_at; }).map(function (p) { return p.id; }); };
+  var TEAMS_LIVE = false, NOTES_LIVE = false, SQL16 = false, SQL17 = false, SQL22 = false, SPEC_LIVE = false, NOTIF_TASK = false;   /* true once the teams table exists; the team list is whatever the admin creates, nothing is pre-made */
+  /* admins are not team members and take no points, so they are left out of every team list */
+  var teamIds = function (tid) { return profiles.filter(function (p) { return p.team === tid && !p.disabled_at && p.role !== 'admin'; }).map(function (p) { return p.id; }); };
   var teamList = function () { return (D.teams || []).slice().sort(function (x, y) { return String(x.created_at || '').localeCompare(String(y.created_at || '')); }); };
   var teamKnown = function (t) { return !!t && teamList().some(function (x) { return x.id === t; }); };
   var PAL = ['#E11827', '#8A8A92', '#A9A9B0', '#55555C', '#6B6B73', '#7A7A82', '#C4C4CA', '#5C6B7A'];
   var colOf = function (id) { var n = 0; String(id).split('').forEach(function (c) { n = (n * 31 + c.charCodeAt(0)) % 997; }); return PAL[n % PAL.length]; };
   var teamLabel = function (t) { var x = t ? teamList().filter(function (y) { return y.id === t; })[0] : null; return x ? x.name : T('team.none'); };
+
+  /* ---------- v141: work types, the delivery gate, a leader per group ---------- */
+  var WORK = { reel: ['Reel', 'ريل'], design: ['Design', 'تصميم'], shoot: ['Shoot', 'تصوير'], other: ['Other', 'حاجة تانية'] };
+  function workLabel(w) { var x = WORK[w]; return x ? L(x[0], x[1]) : ''; }
+  /* The steps a work type has to pass before its task can close. They live on the task's own
+     checklist and carry g: true, so an admin can still add or remove a step on the task itself. */
+  var DELIV = {
+    reel: [
+      ['النسخة النهائية بالمقاس المتفق عليه (9:16 أو 1:1)', 'Final cut in the agreed ratio (9:16 or 1:1)'],
+      ['الصوت متظبط، مفيش تكسير ولا قطع', 'Sound levelled, nothing clipping or cut'],
+      ['الكابشنز مراجعة كلمة كلمة', 'Captions checked word by word'],
+      ['اتفرجت عليه من الأول للآخر قبل الإرسال', 'Watched start to end before sending']
+    ],
+    design: [
+      ['الألوان والخطوط من هوية العميل', 'Colours and fonts from the client brand'],
+      ['كل المقاسات اللي المنصات محتاجاها', 'Every size the platforms need'],
+      ['مفيش نص مؤقت ولا مكان فاضي', 'No placeholder text, no empty slot'],
+      ['التصدير بجودة كاملة (PNG/JPG)', 'Exported at full quality (PNG/JPG)']
+    ],
+    shoot: [
+      ['الشوت ليست اتغطت، مفيش لقطة ناقصة', 'Shot list covered, no missing shot'],
+      ['الفوتيج متسجل على الدرايف', 'Footage backed up on the drive'],
+      ['الصوت متسجل ومتزامن', 'Audio recorded and synced'],
+      ['الملفات مسمّاة واتسلّمت', 'Files named and handed over']
+    ],
+    other: [
+      ['اللينك مفتوح وشغال', 'The link opens and works'],
+      ['اللي اتسلّم هو النسخة الأخيرة', 'What was handed over is the final version']
+    ]
+  };
+  window.CRM_DELIV = DELIV;   /* the demo seed in store.js copies the same steps */
+  function delivSteps(wt) { return (DELIV[wt] || []).map(function (x) { return { t: L(x[1], x[0]), d: false, g: true }; }); }
+  function gateSteps(t) { return ((t && t.checklist) || []).filter(function (x) { return x.g; }); }
+  function gateLeft(t) { return gateSteps(t).filter(function (x) { return !x.d; }).length; }
+  function delivered(t) { return !!(t && t.delivery_link && t.delivery_note); }
+  function closeWhy(t) {
+    if (!delivered(t)) return L('The delivery is incomplete: a link and a note are required before this task closes.', 'التسليم ناقص: لازم لينك وملاحظة قبل ما الـ Task تتقفل.');
+    var left = gateLeft(t);
+    return left ? L('فاضل ' + left + (left === 1 ? ' خطوة' : ' خطوات') + ' من خطوات التسليم.', left + ' delivery step' + (left === 1 ? '' : 's') + ' still open.') : '';
+  }
+  function teamLeader(tid) { var t = (D.teams || []).filter(function (x) { return x.id === tid; })[0]; return t && t.leader_id ? (profiles.filter(function (p) { return p.id === t.leader_id; })[0] || null) : null; }
+  /* ---------- v142: one specialism per person, from a list the admins own ---------- */
+  function specList() { return (D.specialisms || []).slice().sort(function (x, y) { return String(x.created_at || '').localeCompare(String(y.created_at || '')); }); }
+  function specById(id) { return specList().filter(function (x) { return x.id === id; })[0] || null; }
+  function specName(p) { var x = p && p.specialism_id ? specById(p.specialism_id) : null; return x ? x.name : ((p && p.specialism) || ''); }
+  function specText(p) { return specName(p) || L('Not set yet', 'لسه متحددش'); }
+  function leadsTeam(uid) { return teamList().filter(function (t) { return t.leader_id === uid; })[0] || null; }
+  function leadChip(uid) { return leadsTeam(uid) ? '<span class="lchip">' + L('Leader', 'ليدر') + '</span>' : ''; }
+  function dPlus(day, n) { var d = new Date(day + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); }
+  /* the automatic star of the week: the highest points of this week, read on the spot */
+  var WSTAR = { at: 0, rows: [] };
+  function weekStar() {
+    var live = profiles.filter(function (p) { return p.role !== 'admin' && !p.disabled_at; }).map(function (p) { return p.id; });
+    var rows = (WSTAR.rows || []).filter(function (r) { return (Number(r.pts) || 0) + (Number(r.dev_pts) || 0) > 0 && live.indexOf(r.user_id) > -1; });
+    rows.sort(function (a, b) { return (Number(b.pts) + Number(b.dev_pts || 0)) - (Number(a.pts) + Number(a.dev_pts || 0)); });
+    return rows[0] || null;
+  }
+  /* execution + development counted double, which is the same number as pts + dev_pts */
+  function starScore(r) { return Number((r || {}).pts || 0) + Number((r || {}).dev_pts || 0); }
+  function starLoad(force) {
+    if (!me || (!force && WSTAR.at && Date.now() - WSTAR.at < 240000)) return;
+    WSTAR.at = Date.now();
+    Store.points.week(weekStart()).then(function (rows) {
+      WSTAR.rows = rows || [];
+      if (inPanel && !sheetOpen && (ORDER[cur] === 'home' || ORDER[cur] === 'points')) render(0);
+    }).catch(function () {});
+  }
   var clientName = function (id) { var c = D.clients.filter(function (x) { return x.id === id; })[0]; return c ? c.name : ''; };
+  /* the client's name on a board note. The v142 layer called this and never defined it either, so
+     the card threw before it could paint. Name only: the old version printed a bare initial first. */
+  function clientChip(id) { var n = clientName(id); return n ? '<span class="ncl">' + esc(n) + '</span>' : ''; }
   var membersOf = function (cid) { var ids = D.client_members.filter(function (m) { return m.client_id === cid; }).map(function (m) { return m.user_id; }); return profiles.filter(function (p) { return ids.indexOf(p.id) > -1; }); };
   var avatar = function (p) { var n = (p.name || p.email || '?').trim(); return '<span class="av" style="background:' + colOf(p.id) + '" title="' + esc(n) + '">' + esc(n.charAt(0).toUpperCase()) + '</span>'; };
   var calM = null, calDay = null;
@@ -116,8 +187,10 @@
     var h = '', bc = D.broadcasts.filter(function (b) { return Date.now() - new Date(b.created_at) < 48 * 36e5; })[0], st = curStar();
     if (bc) h += '<div class="bc' + (bc.urgent ? ' urgent' : '') + '"><span class="stamp bcs">' + (bc.urgent ? T('bc.urgent') : T('bc.h')) + '</span><div class="l">' + T('bc.h') + (bc.urgent ? ' · ' + T('bc.urgent') : '') + '</div><div>' + esc(bc.body) + '</div><small style="color:var(--ash)">' + esc(nameOf(bc.from_user)) + ' · ' + I18N.ago(bc.created_at) + '</small></div>';
     if (bc && bc.alert && isMgr()) { var ak = ackStat(bc); h += '<button class="item" data-ackview="' + bc.id + '" style="margin:0 0 12px"><div class="t">' + L('Alert seen by ', 'التنبيه اتشاف من ') + '<span dir="ltr">' + ak.seen.length + ' / ' + ak.all.length + '</span></div></button>'; }
-    if (st) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(st.user_id)) + ' ' + OWLM + '</div></div></div>';
-    if (isMgr()) h += '<div class="acts" style="margin:0 0 12px"><button class="btn" data-act="bcast">' + T('bc.new') + '</button><button class="btn" data-act="star">' + T('star.pick') + '</button></div>';
+    var ws = weekStar();
+    if (ws) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + ' · ' + L('automatic', 'تلقائي') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(ws.user_id)) + ' ' + OWLM + '</div><small style="color:var(--ash)">' + L(starScore(ws) + ' points this week', starScore(ws) + ' ' + arPts(starScore(ws)) + ' الأسبوع ده') + '</small></div></div>';
+    else if (st) h += '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small><div class="t" style="font-weight:800;font-size:18px">' + esc(nameOf(st.user_id)) + ' ' + OWLM + '</div></div></div>';
+    if (isMgr()) h += '<div class="acts" style="margin:0 0 12px"><button class="btn" data-act="bcast">' + T('bc.new') + '</button></div>';
     if (me.role === 'admin' && D.broadcasts.length) h += '<div class="acts" style="margin:0 0 12px"><button class="btn ghost danger" data-act="clr:broadcasts">' + L('Clear broadcasts', 'مسح النداءات') + '</button></div>';
     return h;
   }
@@ -133,8 +206,8 @@
     var k = ackStat(b), others = (D.broadcasts || []).filter(function (x) { return x.alert && x.id !== id; }).sort(function (a, c) { return c.created_at.localeCompare(a.created_at); }).slice(0, 8);
     openSheet('<h2>' + L('Alert seen by', 'مين شاف التنبيه') + '</h2><div class="card"><div class="t">' + esc(b.body) + '</div><small style="color:var(--ash)">' + esc(nameOf(b.from_user)) + ' · ' + I18N.ago(b.created_at) + '</small></div>' +
       '<div class="card"><div class="row"><b>' + L('Seen', 'شافوه') + '</b><span dir="ltr"><b>' + k.seen.length + ' / ' + k.all.length + '</b></span></div><div class="bar"><i style="width:' + (k.all.length ? Math.round(k.seen.length / k.all.length * 100) : 0) + '%"></i></div></div>' +
-      '<h2>' + L('Seen', 'شافوه') + ' (' + k.seen.length + ')</h2>' + (k.seen.length ? k.seen.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)" dir="ltr">' + hm(k.at[p.id]) + '</span></div>'; }).join('') : EMPTY()) +
-      '<h2>' + L('Not yet', 'لسه') + ' (' + k.unseen.length + ')</h2>' + (k.unseen.length ? k.unseen.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)">-</span></div>'; }).join('') : EMPTY()) +
+      '<h2>' + L('Seen', 'شافوه') + ' (' + k.seen.length + ')</h2>' + (k.seen.length ? k.seen.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)" dir="ltr">' + hm(k.at[p.id]) + '</span></div>'; }).join('') : EMPTY('seen')) +
+      '<h2>' + L('Not yet', 'لسه') + ' (' + k.unseen.length + ')</h2>' + (k.unseen.length ? k.unseen.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)">-</span></div>'; }).join('') : EMPTY('notseen')) +
       (others.length ? '<h2>' + L('Other alerts', 'تنبيهات تانية') + '</h2>' + others.map(function (x) { return '<button class="item" data-ackview="' + x.id + '"><div class="t">' + esc(x.body.slice(0, 60)) + '</div><div class="m"><span>' + I18N.ago(x.created_at) + '</span></div></button>'; }).join('') : ''));
   }
   function alertCheck() {
@@ -163,15 +236,21 @@
     var own = (me.email || '').toLowerCase() === 'yvssin.shdw@gmail.com';
     openSheet('<h2>' + T('acc.h') + '</h2>' + (own ? '' : '<p class="sub">' + T('acc.owner') + '</p>') +
       (rows.length ? rows.map(function (r) {
-        return '<div class="item" style="cursor:default"><div class="t" dir="ltr" style="text-align:start">' + esc(r.email) + '</div><div class="m"><span>' + T('role.' + r.requested_role) + '</span><span>' + I18N.ago(r.created_at) + '</span></div>' +
+        var nm = String(r.full_name || '').replace(/\s+/g, ' ').trim();
+        return '<div class="item" style="cursor:default"><div class="t">' + esc(nm || r.email) + '</div>' + (nm ? '<div class="m"><span dir="ltr" style="text-align:start">' + esc(r.email) + '</span></div>' : '') + '<div class="m"><span>' + T('role.' + r.requested_role) + '</span><span>' + I18N.ago(r.created_at) + '</span></div>' +
           (own ? '<div class="acts" style="margin-top:10px"><button class="btn" data-acc="' + r.id + ':1">' + T('approve') + '</button><button class="btn ghost danger" data-acc="' + r.id + ':0">' + T('reject') + '</button></div>' : '') + '</div>';
       }).join('') : '<div class="chempty">' + T('acc.none') + '</div>'));
     D.notifications.forEach(function (n) { if (n.kind === 'account_request' && !n.read && n.user_id === me.id) { n.read = true; Store.update('notifications', n.id, { read: true }).catch(function () {}); } });
   }
   var admins = function () { return profiles.filter(function (p) { return p.role === 'admin'; }).map(function (p) { return p.id; }); };
-  function notify(ids, kind, ref, subject) {
+  function notify(ids, kind, ref, subject, taskId) {
     var seen = {}, rows = [];
-    (ids || []).forEach(function (x) { if (!x || x === me.id || seen[x]) return; seen[x] = 1; rows.push({ user_id: x, kind: kind, ref: ref, subject: subject || '', actor: me.id, read: false }); });
+    (ids || []).forEach(function (x) {
+      if (!x || x === me.id || seen[x]) return; seen[x] = 1;
+      var row = { user_id: x, kind: kind, ref: ref, subject: subject || '', actor: me.id, read: false };
+      if (NOTIF_TASK && taskId) row.task_id = taskId;   /* lets the server check who may hear about a task comment */
+      rows.push(row);
+    });
     if (!rows.length) return Promise.resolve();
     return Store.noteSave(rows).catch(function () {});
   }
@@ -182,17 +261,23 @@
     var un = unread(); if (!NSEEN) { NSEEN = {}; un.forEach(function (n) { NSEEN[n.id] = 1; }); return; }
     un.forEach(function (n) { if (NSEEN[n.id]) return; NSEEN[n.id] = 1; try { if (document.hidden && 'Notification' in window && Notification.permission === 'granted' && navigator.serviceWorker) navigator.serviceWorker.ready.then(function (r) { r.showNotification('Shadows', { body: notifText(n), tag: 'n-' + n.id }); }); } catch (e) {} });
   }
-  function bell() { osPing(); var n = unread().length + overdueInv().length, b = $('#belln'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#burgerdot').hidden = !n; chatFab(); }
+  function bell() { osPing(); try { if ($('#menu').classList.contains('on')) buildMenu(); } catch (e) {} var n = unread().length + overdueInv().length, b = $('#belln'); b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#burgerdot').hidden = !n; chatFab(); }
   function notifText(n) { if (n.kind === 'task_due') return T('n.task_due') + (n.subject ? ': ' + esc(n.subject) : ''); if (n.kind === 'account_request') return T('n.account_request') + (n.subject ? ': ' + esc(n.subject) : ''); var sub = n.subject; if (n.kind === 'leave_req') sub = T('lt.' + n.subject); else if (n.kind === 'leave_decided' || n.kind === 'resign_decided' || n.kind === 'expense_decided') sub = T('d.' + n.subject); return esc(nameOf(n.actor)) + ' ' + T('n.' + n.kind) + (sub ? ': ' + esc(sub) : ''); }
   function notifCenter() {
+    if (!me) return;   /* v143: no session, no drawer */
     var rows = D.notifications.filter(function (n) { return n.user_id === me.id; }).slice(0, 40);
     var ovh = overdueInv().map(function (v) { return '<button class="item unread" data-client="' + v.client_id + '"><div class="t">' + L('Invoice overdue', 'فاتورة متأخرة') + ': ' + esc(v.title) + ' · ' + money(v.amount) + '</div><div class="m"><span>' + esc(clientName(v.client_id)) + '</span><span>' + I18N.date(v.due_date) + '</span></div></button>'; }).join('');
-    openSheet('<h2>' + T('bell') + '</h2>' + ovh + (rows.length ? rows.map(function (n) { return '<button class="item' + (n.read ? '' : ' unread') + '" data-nref="' + esc(n.ref || 'home') + '"><div class="t">' + notifText(n) + '</div><div class="m"><span>' + I18N.ago(n.created_at) + '</span></div></button>'; }).join('') + (unread().length ? '<button class="btn ghost" id="nread">' + T('n.markread') + '</button>' : '') : (ovh ? '' : EMPTY())));
+    openSheet('<h2>' + T('bell') + '</h2>' + ovh + (rows.length ? rows.map(function (n) { return '<button class="item' + (n.read ? '' : ' unread') + '" data-nref="' + esc(n.ref || 'home') + '"><div class="t">' + notifText(n) + '</div><div class="m"><span>' + I18N.ago(n.created_at) + '</span></div></button>'; }).join('') + (unread().length ? '<button class="btn ghost" id="nread">' + T('n.markread') + '</button>' : '') : (ovh ? '' : '<div class="empty e-bell"><div>' + L('Nothing yet. Everything that needs you shows up here.', 'مفيش إشعارات لسه. أي حاجة محتاجاك هتظهر هنا.') + '</div></div>')));
     if (me.role === 'admin' && rows.length) $('#sheetin').insertAdjacentHTML('beforeend', '<div class="acts" style="margin-top:14px"><button class="btn ghost danger" data-act="clr:notifications">' + L('Clear my notifications', 'مسح إشعاراتي') + '</button></div>');
     if ($('#nread')) $('#nread').onclick = function () { act(function () { return Promise.all(unread().map(function (n) { return Store.update('notifications', n.id, { read: true }); })); }).then(closeSheet); };
   }
   $('#bell').onclick = function () { closeMenu(); notifCenter(); };
   function acked(t, uid) { return D.task_ack.some(function (x) { return x.task_id === t.id && x.user_id === uid; }); }
+  /* v144: one definition of what a person's board holds, and one of what is still open on it.
+     The dashboard number and the tasks list both come from these, so they cannot disagree about
+     the same task: a team task (assigned_to null, team true) is on every teammate's board. */
+  function taskMine(t) { return !!(t && (t.assigned_to === me.id || t.team || t.created_by === me.id)); }
+  function taskOpenMine(t) { return !!(t && t.status !== 'done' && taskMine(t)); }
   var OWLM = '<svg class="owlm" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M3 5l5 3 4-2 4 2 5-3-1 8-4 7h-8l-4-7z" fill="#e11827"/><circle cx="9" cy="11" r="2.2" fill="#060608"/><circle cx="15" cy="11" r="2.2" fill="#060608"/></svg>';
   function wave(seed) { var w = document.createElement('div'), s = 0, i, h = ''; w.className = 'wv'; String(seed).split('').forEach(function (c) { s = (s * 31 + c.charCodeAt(0)) % 9973; });
     for (i = 0; i < 32; i++) { s = (s * 131 + 17) % 9973; h += '<i style="height:' + (18 + s % 70) + '%"></i>'; } w.innerHTML = h; return w; }
@@ -217,15 +302,16 @@
     var mine = D.tasks.filter(function (t) { return t.assigned_to === uid; });
     var done = mine.filter(function (t) { return t.status === 'done'; }), open = mine.filter(function (t) { return t.status !== 'done'; }), late = open.filter(isLate);
     var used = D.leaves.filter(function (l) { return l.user_id === uid && l.type === 'annual' && (l.status === 'approved' || l.status === 'pending'); }).reduce(function (s, l) { return s + (l.days || 0); }, 0), tot = CFG.annualLeaveDays || 21;
-    openSheet('<h2>' + esc(p.name || p.email) + '</h2>' + (curStar() && curStar().user_id === uid ? '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small></div></div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(p.email) + ' · ' + T('role.' + p.role) + '</p>' +
+    openSheet('<h2>' + esc(p.name || p.email) + '</h2>' + (curStar() && curStar().user_id === uid ? '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><small>' + T('star.badge') + '</small></div></div>' : '') + '<p class="sub" dir="ltr" style="text-align:start">' + esc(p.email) + ' · ' + T('role.' + p.role) + '</p>' + (leadsTeam(uid) ? '<p style="margin:-8px 0 10px">' + leadChip(uid) + '</p>' : '') +
       (me.role === 'admin' || uid === me.id ? '<label class="fld"><span>' + L('Name', 'الاسم') + '</span><input data-pname="' + uid + '" maxlength="60" value="' + esc(p.name || '') + '" autocomplete="off"></label>' + '<label class="fld"><span>' + L('Job title', 'المسمى الوظيفي') + '</span><input data-pjob="' + uid + '" maxlength="60" value="' + esc(p.job_title || '') + '" autocomplete="off"></label>' : (p.job_title ? '<p class="sub">' + esc(p.job_title) + '</p>' : '')) +
-      (isMgr() ? '<label class="fld"><span>' + T('team.of') + '</span><select data-team="' + uid + '">' + [''].concat(teamList().map(function (x) { return x.id; })).map(function (tm) { return '<option value="' + tm + '"' + ((teamKnown(p.team) ? p.team : '') === tm ? ' selected' : '') + '>' + esc(teamLabel(tm)) + '</option>'; }).join('') + '</select></label>' : (teamKnown(p.team) ? '<p class="sub">' + esc(teamLabel(p.team)) + '</p>' : '')) +
+      (me.role === 'admin' && SPEC_LIVE ? '<label class="fld"><span>' + L('Specialism', 'التخصص') + '</span><select data-spec="' + uid + '">' + [''].concat(specList().map(function (x) { return x.id; })).map(function (id) { return '<option value="' + id + '"' + ((p.specialism_id || '') === id ? ' selected' : '') + '>' + (id ? esc((specById(id) || {}).name) : L('Not set yet', 'لسه متحددش')) + '</option>'; }).join('') + '</select></label>' : '<p class="sub">' + L('Specialism', 'التخصص') + ': ' + esc(specText(p)) + '</p>') +
+      (p.role === 'admin' ? '' : (isMgr() ? '<label class="fld"><span>' + T('team.of') + '</span><select data-team="' + uid + '">' + [''].concat(teamList().map(function (x) { return x.id; })).map(function (tm) { return '<option value="' + tm + '"' + ((teamKnown(p.team) ? p.team : '') === tm ? ' selected' : '') + '>' + esc(teamLabel(tm)) + '</option>'; }).join('') + '</select></label>' : (teamKnown(p.team) ? '<p class="sub">' + esc(teamLabel(p.team)) + '</p>' : ''))) +
       (me.role === 'admin' && uid !== me.id && p.role !== 'admin' ? '<h2>' + L('Access', 'الصلاحيات') + '</h2><div class="chips">' + ['employee', 'manager'].map(function (r) { return '<button class="' + (p.role === r ? 'on' : '') + '" data-setrole="' + uid + ':' + r + '">' + T('role.' + r) + '</button>'; }).join('') + '</div><p class="m" style="color:var(--mut);margin:8px 0 0">' + L('Employee: own tasks, leaves and expenses. Manager: also approves requests, runs the team and clients. The two admins are fixed and see everything, including salaries and roles.', 'موظف: مهامه وإجازاته ومصروفاته. مدير: كمان بيوافق على الطلبات وبيدير الفريق والعملاء. الأدمن اتنين ثابتين وبيشوفوا كل حاجة، ومعاها المرتبات والصلاحيات.') + '</p>' + (p.disabled_at ? '<p style="margin:10px 0 0">' + pill('urgent', T('dis.on')) + '</p>' : '') + '<div class="acts" style="margin:10px 0 0"><button class="btn' + (p.disabled_at ? '' : ' danger') + '" data-dis="' + uid + ':' + (p.disabled_at ? '0' : '1') + '">' + T(p.disabled_at ? 'en.btn' : 'dis.btn') + '</button></div>' : '') +
-      '<h2>' + T('prof.clients') + '</h2>' + workLine(uid) + (isMgr() ? '<div class="pick">' + D.clients.filter(function (c) { return c.status !== 'closed'; }).map(function (c) { var on = D.client_members.some(function (m) { return m.client_id === c.id && m.user_id === uid; }); return '<button class="pk' + (on ? ' on' : '') + '" data-cmp="' + c.id + ':' + uid + '"><span>' + esc(c.name) + '</span></button>'; }).join('') + '</div>' : D.client_members.filter(function (m) { return m.user_id === uid; }).map(function (m) { return pill('active', clientName(m.client_id)); }).join('')) +
+      '<h2>' + T('prof.clients') + '</h2>' + workLine(uid, clientsOf(uid).length) + (isMgr() ? '<p class="m pickhint" style="color:var(--mut);margin:0 0 8px">' + L('Tap a client to put this person on it, tap again to take them off.', 'دوس على العميل تحطه عليه، ودوس تاني تشيله.') + '</p><div class="pick">' + D.clients.filter(function (c) { return c.status !== 'closed'; }).map(function (c) { var on = clientsOf(uid).some(function (x) { return x.id === c.id; }); return '<button class="pk' + (on ? ' on' : '') + '" data-cmp="' + c.id + ':' + uid + '"><span>' + esc(c.name) + '</span></button>'; }).join('') + '</div>' : clientsOf(uid).map(function (c) { return pill('active', c.name); }).join('')) +
       '<div class="two3" style="margin-top:14px"><div class="kpi"><b>' + done.length + '</b><span>' + T('prof.done') + '</span></div><div class="kpi"><b>' + open.length + '</b><span>' + T('prof.open2') + '</span></div><div class="kpi red"><b>' + late.length + '</b><span>' + T('prof.late') + '</span></div></div>' +
       '<div class="card"><div class="row"><b>' + T('prof.leave') + '</b><span>' + Math.max(0, tot - used) + ' ' + T('balance.of') + ' ' + tot + '</span></div><div class="bar"><i style="width:' + Math.min(100, used / tot * 100) + '%"></i></div></div>' +
       '<div class="card"><b>' + T('prof.att') + '</b><div class="m" style="margin-top:6px;color:var(--ash)">' + Object.keys(days).length + ' ' + T('prof.days') + '</div></div>' +
-      '<h2>' + T('prof.tasks') + '</h2>' + (done.length ? done.slice(0, 5).map(function (t) { return '<div class="item" style="cursor:default"><div class="t">' + esc(t.title) + '</div><div class="m"><span>' + I18N.ago(t.updated_at || t.created_at) + '</span></div></div>'; }).join('') : EMPTY()));
+      '<h2>' + T('prof.tasks') + '</h2>' + (done.length ? done.slice(0, 5).map(function (t) { return '<div class="item" style="cursor:default"><div class="t">' + esc(t.title) + '</div><div class="m"><span>' + I18N.ago(t.updated_at || t.created_at) + '</span></div></div>'; }).join('') : EMPTY('prof')));
   }
   /* ---------- salary: each person sees only their own; admin enters payroll ---------- */
   var payMonth = ymd(new Date()).slice(0, 7);
@@ -270,17 +356,44 @@
     });
   }
   function reportSheet() {
-    var rows = reportData(), tot = rows.reduce(function (s, r) { return { done: s.done + r.done, late: s.late + r.late, lv: s.lv + r.lv }; }, { done: 0, late: 0, lv: 0 });
+    var rows = reportData(), today = ymd(new Date());
+    var tot = rows.reduce(function (s, r) { return { done: s.done + r.done, late: s.late + r.late, lv: s.lv + r.lv }; }, { done: 0, late: 0, lv: 0 });
+    var od = D.tasks.filter(function (t) { return t.status !== 'done' && t.due_date && t.due_date < today; }).sort(function (a, b) { return a.due_date.localeCompare(b.due_date); });
     var line = function (r) { return r.name + ': ' + T('rep.done') + ' ' + r.done + ' · ' + T('prof.late') + ' ' + r.late + ' · ' + T('rep.lv') + ' ' + r.lv; };
-    var text = T('report') + ' (' + T('rep.period') + ')\n' + rows.map(line).join('\n') + '\n' + T('rep.tot') + ': ' + T('rep.done') + ' ' + tot.done + ' · ' + T('prof.late') + ' ' + tot.late;
+    var text = T('report') + ' (' + T('rep.period') + ')\n' + rows.map(line).join('\n') + '\n' + T('rep.tot') + ': ' + T('rep.done') + ' ' + tot.done + ' · ' + T('prof.late') + ' ' + tot.late + '\n' + T('overdue') + ': ' + od.length;
     openSheet('<div class="rp"><small>SHADOWS | WE MOVE IN SILENCE.</small><h2>' + T('report') + '</h2><p class="sub">' + T('rep.period') + '</p></div><div class="two3 rpk"><div class="kpi"><b>' + tot.done + '</b><span>' + T('rep.done') + '</span></div><div class="kpi red"><b>' + tot.late + '</b><span>' + T('prof.late') + '</span></div><div class="kpi"><b>' + tot.lv + '</b><span>' + T('rep.lv') + '</span></div></div>' +
-      rows.map(function (r) { return '<div class="card"><div class="row"><b>' + esc(r.name) + '</b><span class="pill ' + (r.late ? 'urgent' : 'done') + '">' + r.late + ' ' + T('prof.late') + '</span></div><div class="m" style="color:var(--ash);margin-top:6px;font-size:13px">' + T('rep.done') + ' ' + r.done + ' · ' + T('rep.lv') + ' ' + r.lv + '</div></div>'; }).join('') + '<button class="btn big" id="repcopy">' + T('rep.copy') + '</button><button class="btn big" id="repprint" style="margin-top:10px">' + L('Save as PDF', 'احفظ PDF') + '</button>');
+      rows.map(function (r) { return '<div class="card"><div class="row"><b>' + esc(r.name) + '</b><span class="pill ' + (r.late ? 'urgent' : 'done') + '">' + r.late + ' ' + T('prof.late') + '</span></div><div class="m" style="color:var(--ash);margin-top:6px;font-size:13px">' + T('rep.done') + ' ' + r.done + ' · ' + T('rep.lv') + ' ' + r.lv + '</div></div>'; }).join('') +
+      '<div id="rpextra"></div>' +
+      '<button class="btn big" id="repcopy">' + T('rep.copy') + '</button><button class="btn big" id="repprint" style="margin-top:10px">' + L('Save as PDF', 'احفظ PDF') + '</button>');
     $('#repprint').onclick = function () { window.print(); };
     $('#repcopy').onclick = function () { try { navigator.clipboard.writeText(text).then(function () { toast(T('rep.copied')); }); } catch (e) {} };
+    reportExtra(od, text);
+  }
+  /* the three blocks the weekly report was missing: what is overdue, the company ranking, the star */
+  function reportExtra(od, text) {
+    var box = $('#rpextra'); if (!box) return;
+    var today = ymd(new Date()), days = function (d) { return Math.max(1, Math.round((new Date(today + 'T12:00:00') - new Date(d + 'T12:00:00')) / 864e5)); };
+    box.innerHTML = '<h2>' + L('Overdue', 'متأخرة') + ' · ' + od.length + '</h2>' +
+      (od.length ? od.slice(0, 12).map(function (t) { return '<div class="payrow late"><div><div class="t">' + esc(t.title) + '</div><div class="m"><span>' + esc(t.team ? T('whole') : nameOf(t.assigned_to)) + '</span><span>' + L(days(t.due_date) + (days(t.due_date) === 1 ? ' day late' : ' days late'), 'متأخر ' + arDays(days(t.due_date))) + '</span></div></div></div>'; }).join('') : '<div class="calnone">' + L('Nothing is overdue.', 'مفيش حاجة متأخرة.') + '</div>') +
+      '<div id="rprank"><p class="sub" style="margin:10px 0 0">' + L('Reading the ranking…', 'بيقرأ الترتيب…') + '</p></div>';
+    Store.points.board(today.slice(0, 7)).then(function (bd) {
+      return Store.points.week(weekStart()).then(function (wk) { return { bd: bd || [], wk: wk || [] }; });
+    }).then(function (r) {
+      var el = $('#rprank'); if (!el) return;
+      var star = r.wk.filter(function (x) { return starScore(x) > 0; }).sort(function (a, b) { return starScore(b) - starScore(a); })[0] || null;
+      el.innerHTML = '<h2>' + T('star.h') + '</h2>' +
+        (star ? '<div class="starcard"><img src="assets/owl-head.webp" alt=""><div><div class="t" style="font-weight:800">' + esc(ptsName(star.user_id)) + ' ' + OWLM + '</div><small>' + L(starScore(star) + ' points this week', arPts(starScore(star)) + ' الأسبوع ده') + '</small></div></div>' : '<p class="sub">' + L('No points this week yet.', 'لسه مفيش نقاط الأسبوع ده.') + '</p>') +
+        '<h2>' + L('Company ranking', 'ترتيب الشركة') + ' · ' + monthLabel(today.slice(0, 7)) + '</h2>' + ptsBoardHtml(r.bd);
+      if (text && $('#repcopy')) $('#repcopy').onclick = function () {
+        var top = r.bd.slice(0, 3).map(function (x, i) { return (i + 1) + '. ' + ptsName(x.user_id) + ' ' + ptsSigned(x.pts); }).join(' · ');
+        var full = text + (star ? '\n' + T('star.h') + ': ' + ptsName(star.user_id) + ' (' + star.pts + ')' : '') + (top ? '\n' + L('Ranking', 'الترتيب') + ': ' + top : '');
+        try { navigator.clipboard.writeText(full).then(function () { toast(T('rep.copied')); }); } catch (e) {}
+      };
+    }).catch(function () { var el = $('#rprank'); if (el) el.innerHTML = '<p class="sub" style="margin:10px 0 0">' + L('Could not read the ranking.', 'معرفتش أجيب الترتيب.') + '</p>'; });
   }
   function logSheet() {
     var rows = D.decisions.slice(0, 60);
-    openSheet('<h2>' + T('log') + '</h2>' + (rows.length ? rows.map(function (d) { return '<div class="item dos" style="cursor:default">' + stamp(d.decision) + '<div class="t">' + esc(nameOf(d.decided_by)) + ' ' + T('d.' + d.decision) + ' ' + T('d.' + d.kind) + ' · ' + esc(nameOf(d.subject_user)) + '</div><div class="m"><span>' + I18N.date(d.created_at) + ' ' + hm(d.created_at) + '</span>' + (d.note ? '<span>' + esc(d.note) + '</span>' : '') + '</div></div>'; }).join('') : EMPTY()));
+    openSheet('<h2>' + T('log') + '</h2>' + (rows.length ? rows.map(function (d) { return '<div class="item dos" style="cursor:default">' + stamp(d.decision) + '<div class="t">' + esc(nameOf(d.decided_by)) + ' ' + T('d.' + d.decision) + ' ' + T('d.' + d.kind) + ' · ' + esc(nameOf(d.subject_user)) + '</div><div class="m"><span>' + I18N.date(d.created_at) + ' ' + hm(d.created_at) + '</span>' + (d.note ? '<span>' + esc(d.note) + '</span>' : '') + '</div></div>'; }).join('') : EMPTY('log')));
   }
   function actLogSheet() {
     if (!isAdm()) return;
@@ -291,15 +404,19 @@
   /* ---------- data ---------- */
   async function load() {
     profiles = await Store.profiles();
-    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'broadcast_acks', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages', 'account_requests', 'activity_log', 'attendance_required'];
-    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'broadcast_acks' || n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials' || n === 'chat_messages' || n === 'account_requests' || n === 'activity_log') return []; throw e; }); }));
+    var names = ['tasks', 'task_comments', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'broadcast_acks', 'leaves', 'resignations', 'clients', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll', 'client_materials', 'chat_messages', 'account_requests', 'activity_log', 'attendance_required', 'dev_notes'];
+    var res = await Promise.all(names.map(function (n) { return Store.list(n).catch(function (e) { if (n === 'broadcast_acks' || n === 'client_notes' || n === 'invoices' || n === 'retainers' || n === 'time_entries' || n === 'content_items' || n === 'meeting_notes' || n === 'payroll' || n === 'client_materials' || n === 'chat_messages' || n === 'account_requests' || n === 'activity_log' || n === 'dev_notes') return []; throw e; }); }));
     names.forEach(function (n, i) { D[n] = res[i]; });
     try { D.teams = await Store.list('teams'); TEAMS_LIVE = true; } catch (e) { D.teams = []; TEAMS_LIVE = false; }
     try { D.staff_notes = await Store.list('staff_notes'); NOTES_LIVE = true; } catch (e) { D.staff_notes = []; NOTES_LIVE = false; }
+    try { D.specialisms = await Store.list('specialisms'); SPEC_LIVE = true; } catch (e) { D.specialisms = []; SPEC_LIVE = false; }
     SQL16 = await Store.probeCol('tasks', 'drive_link');
     SQL17 = await Store.probeCol('tasks', 'estimate_value');
     PTS_COLS = await Store.probeCol('tasks', 'points_value');
+    SQL22 = await Store.probeCol('tasks', 'delivery_link');
+    NOTIF_TASK = await Store.probeCol('notifications', 'task_id');
     autoStop();
+    starLoad(false);
   }
   function cairoSecs(ms) { try { var p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(ms)), g = function (t) { return Number((p.filter(function (x) { return x.type === t; })[0] || {}).value) || 0; }; return g('hour') * 3600 + g('minute') * 60 + g('second'); } catch (e) { var d = new Date(ms); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); } }
   function autoStop() {
@@ -315,6 +432,9 @@
   window.addEventListener('online', function () { toast(L('Back online', 'رجع الإنترنت')); });
   function failMsg(e) {
     if (navigator.onLine === false) return L('No internet. Nothing was saved.', 'مفيش إنترنت. محصلش حفظ.');
+    /* the server's own delivery gate (sql/round22.sql) */
+    if (e && /delivery_link_required/.test(String(e.message))) return L('The delivery link is required before a task closes.', 'لينك التسليم مطلوب قبل ما الـ Task تتقفل.');
+    if (e && /delivery_note_required/.test(String(e.message))) return L('The delivery note is required before a task closes.', 'ملاحظة التسليم مطلوبة قبل ما الـ Task تتقفل.');
     var s = e && e.status;
     if (e && e.message === 'nodelete') return L('Nothing was deleted. You are not allowed to delete this.', 'محصلش مسح. مش مسموح لك تمسح ده.');
     if (s === 401) return L('Your session ended. Sign in again.', 'الجلسة انتهت. سجّل دخول تاني.');
@@ -325,18 +445,122 @@
     return T('fail');
   }
   /* ---------- employees hub (admin only): one place to run each person ---------- */
+  var specFilter = 'all';
   function staffView() {
     if (!isAdm()) return '';
-    var h = '<h1>' + T('staff') + '</h1><button class="item" data-act="teams"><div class="t">' + L('Teams', 'الفرق') + '</div><div class="m"><span>' + teamList().length + ' ' + L('teams', 'فرق') + '</span></div></button><button class="item" data-act="newemp"><div class="t">' + L('Add an employee', 'ضيف موظف') + '</div><div class="m"><span>' + L('Creates the login and the profile', 'بيعمل الحساب والبروفايل') + '</span></div></button><h2>' + L('People', 'الناس') + '</h2>';
-    h += profiles.map(function (p) {
+    var h = '<h1>' + T('staff') + '</h1><button class="item staffact" data-act="teams"><div class="t">' + L('Teams', 'الفرق') + '</div><div class="m"><span>' + teamList().length + ' ' + L('teams', 'فرق') + '</span></div></button>' +
+      '<button class="item" data-act="specs"><div class="t">' + L('Specialisms', 'التخصصات') + '</div><div class="m"><span>' + specList().length + ' ' + L('on the list', 'في القايمة') + '</span></div></button>' +
+      '<button class="item staffact" data-act="newemp"><div class="t">' + L('Add an employee', 'ضيف موظف') + '</div><div class="m"><span>' + L('Creates the login and the profile', 'بيعمل الحساب والبروفايل') + '</span></div></button>' +
+      '<h2>' + L('People', 'الناس') + '</h2>';
+    var ls = specList();
+    if (ls.length) {
+      h += '<div class="chips">' + [['all', T('all')]].concat(ls.map(function (x) { return [x.id, x.name]; })).concat([['__none', L('Not set yet', 'لسه متحددش')]]).map(function (x) {
+        return '<button class="chip' + (specFilter === x[0] ? ' on' : '') + '" data-specf="' + x[0] + '">' + esc(x[1]) + '</button>';
+      }).join('') + '</div>';
+    }
+    var rows = profiles.filter(function (p) {
+      if (specFilter === 'all') return true;
+      if (specFilter === '__none') return !p.specialism_id && !p.specialism;
+      return p.specialism_id === specFilter;
+    });
+    h += rows.length ? rows.map(function (p) {
       var open = D.tasks.filter(function (t) { return t.assigned_to === p.id && t.status !== 'done'; }).length, late = D.tasks.filter(function (t) { return t.assigned_to === p.id && isLate(t); }).length;
-      var sub = [p.job_title, teamKnown(p.team) ? teamLabel(p.team) : ''].filter(Boolean).map(esc).join(' · ');
-      return '<button class="item row" data-staff="' + p.id + '"><div><div class="t">' + esc(p.name || p.email) + '</div>' + (sub ? '<small style="color:var(--ash);display:block">' + sub + '</small>' : '') + '</div><div>' + (p.disabled_at ? pill('urgent', T('dis.on')) : late ? pill('urgent', late + ' ' + L('late', 'متأخرة')) : open ? pill('active', open + ' ' + L('open', 'مفتوحة')) : pill(p.role, T('role.' + p.role))) + '</div></button>';
-    }).join('');
+      var sp = specText(p), tm = teamKnown(p.team) ? teamLabel(p.team) : '';
+      /* the team only shows when it says something the specialism does not already say
+         («مونتاج» and «المونتاج» are the same word to a reader) */
+      var sub = [sp, p.job_title, (tm && !sameName(tm, sp)) ? tm : ''].filter(Boolean).map(esc).join(' · ');
+      return '<button class="item row" data-staff="' + p.id + '"><div><div class="t">' + esc(p.name || p.email) + ' ' + leadChip(p.id) + '</div>' + (sub ? '<small style="color:var(--ash);display:block">' + sub + '</small>' : '') + '</div><div>' + (p.disabled_at ? pill('urgent', T('dis.on')) : late ? pill('urgent', late + ' ' + L('late task', 'Task متأخرة')) : open ? pill('active', open + ' ' + L('open task', 'Task مفتوحة')) : pill(p.role, T('role.' + p.role))) + '</div></button>';
+    }).join('') : '<p class="m" style="color:var(--mut);margin:10px 0">' + L('Nobody with that specialism yet.', 'مفيش حد بالتخصص ده لسه.') + '</p>';
     return h;
+  }
+  /* the list of specialisms, edited the way teams are: add, rename, remove */
+  function specSheet() {
+    if (me.role !== 'admin') return;
+    if (!SPEC_LIVE) { toast(L('Specialisms need the activation step first.', 'التخصصات محتاجة خطوة التفعيل الأول.')); return; }
+    var ls = specList();
+    openSheet('<h2>' + L('Specialisms', 'التخصصات') + '</h2><p class="sub">' + L('One specialism per person, picked from this list. Renaming keeps everyone who had it. A specialism with people on it cannot be removed until you move them.', 'تخصص واحد لكل شخص، بيتختار من القايمة دي. تغيير الاسم بيسيب كل واحد زي ما هو. التخصص اللي عليه ناس مينفعش يتمسح قبل ما تنقلهم.') + '</p>' +
+      (ls.length ? ls.map(function (x) {
+        var n = profiles.filter(function (p) { return p.specialism_id === x.id; }).length;
+        return '<div class="card"><div class="row" style="margin:0 0 8px"><span style="font-size:13px;color:var(--ash)">' + (n ? n + ' ' + L(n === 1 ? 'person' : 'people', 'شخص') : L('Nobody yet', 'لسه محدش')) + '</span>' +
+          (n ? '' : '<button class="btn ghost danger" data-spdel="' + x.id + '" style="width:auto;padding:6px 12px;font-size:12.5px">' + L('Remove', 'مسح') + '</button>') + '</div>' +
+          '<input data-spname="' + x.id + '" maxlength="40" value="' + esc(x.name) + '" autocomplete="off"></div>';
+      }).join('') : '<div class="chempty">' + L('No specialisms yet.', 'مفيش تخصصات لسه.') + '</div>') +
+      '<h2>' + L('New specialism', 'تخصص جديد') + '</h2><div class="row"><input id="spnew" maxlength="40" placeholder="' + L('Name', 'الاسم') + '" autocomplete="off"><button class="btn" id="spadd">' + L('Add', 'ضيف') + '</button></div>');
+    $('#spadd').onclick = function () { specAdd($('#spnew').value); };
+    $('#spnew').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); specAdd($('#spnew').value); } };
+  }
+  /* two labels say the same thing when they match once the leading «ال» and spacing are ignored */
+  function sameName(a, b) {
+    var n = function (x) { return String(x || '').replace(/^ال/, '').replace(/\s+/g, ' ').trim(); };
+    return !!n(a) && n(a) === n(b);
+  }
+  function specClean(v) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40); }
+  function specDup(name, except) { return specList().some(function (x) { return x.id !== except && String(x.name).trim().toLowerCase() === name.toLowerCase(); }); }
+  function specAdd(v) {
+    var name = specClean(v); if (!name) { toast(L('Type a name first.', 'اكتب الاسم الأول.')); return; }
+    if (specDup(name)) { toast(L('That one is already on the list.', 'التخصص ده موجود في القايمة.')); return; }
+    act(function () { return Store.insert('specialisms', { name: name }); }, 'saved').then(function () { specSheet(); });
+  }
+  function specRename(id, v) {
+    var x = specList().filter(function (y) { return y.id === id; })[0], name = specClean(v); if (!x || name === x.name) return;
+    if (!name) { toast(L('The name cannot be empty.', 'الاسم مينفعش يبقى فاضي.')); specSheet(); return; }
+    if (specDup(name, id)) { toast(L('That one is already on the list.', 'التخصص ده موجود في القايمة.')); specSheet(); return; }
+    act(function () { return Store.update('specialisms', id, { name: name }); }, 'saved').then(function () { specSheet(); });
+  }
+  function specRemove(id) {
+    var x = specList().filter(function (y) { return y.id === id; })[0]; if (!x) return;
+    var n = profiles.filter(function (p) { return p.specialism_id === id; }).length;
+    if (n) { toast(L('Still on ', 'لسه عليه ') + n + L(' people. Move them first.', ' أشخاص. انقلهم الأول.')); return; }
+    delOk(L('Remove ', 'تمسح ') + esc(x.name) + '?').then(function () { return act(function () { return Store.remove('specialisms', id); }, 'saved'); }).then(function () { specSheet(); }, function () {});
+  }
+  /* ---------- the development record: specialism, work, 8 weeks of points, one note a month ---------- */
+  var devMonth = ymd(new Date()).slice(0, 7), devUid = null;
+  function onTimeStat(uid) {
+    var done = D.tasks.filter(function (t) { return t.assigned_to === uid && t.status === 'done'; });
+    var on = done.filter(function (t) { if (!t.due_date) return true; var at = t.done_at || t.updated_at || t.created_at; return String(at).slice(0, 10) <= String(t.due_date).slice(0, 10); });
+    return { on: on.length, all: done.length };
+  }
+  function devBlock(p) {
+    var uid = p.id, ot = onTimeStat(uid), mine = D.tasks.filter(function (t) { return t.assigned_to === uid; });
+    var note = ((D.dev_notes || []).filter(function (x) { return x.user_id === uid && x.month === devMonth; })[0] || {}).note || '';
+    return '<h2>' + L('Development record', 'سجل التطوير') + '</h2>' +
+      '<p class="sub">' + L('What they do, what they delivered, their points over the last 8 weeks, and one note a month.', 'تخصصه، شغله، نقاطه على آخر 8 أسابيع، وملاحظة واحدة كل شهر.') + '</p>' +
+      (isAdm() ? (SPEC_LIVE ? '<label class="fld"><span>' + L('Specialism', 'التخصص') + '</span><select data-spec="' + uid + '">' + [''].concat(specList().map(function (x) { return x.id; })).map(function (id) { return '<option value="' + id + '"' + ((p.specialism_id || '') === id ? ' selected' : '') + '>' + (id ? esc((specById(id) || {}).name) : L('Not set yet', 'لسه متحددش')) + '</option>'; }).join('') + '</select></label>'
+        : '<label class="fld"><span>' + L('Specialism', 'التخصص') + '</span><input data-pspec="' + uid + '" maxlength="60" autocomplete="off" value="' + esc(p.specialism || '') + '" placeholder="' + L('e.g. editing, shooting, design', 'مثال: مونتاج، تصوير، تصميم') + '"></label>')
+        : '<p class="sub" style="margin:0 0 10px">' + L('Specialism: ', 'التخصص: ') + esc(specText(p)) + '</p>') +
+      '<div class="two3" style="margin:0 0 12px"><div class="kpi"><b>' + mine.filter(function (t) { return t.status === 'done'; }).length + '</b><span>' + T('prof.done') + '</span></div>' +
+      '<div class="kpi' + (ot.all && ot.on < ot.all ? ' red' : '') + '"><b>' + ot.on + '/' + ot.all + '</b><span>' + L('on time', 'في الميعاد') + '</span></div>' +
+      '<div class="kpi"><b>' + mine.filter(function (t) { return t.status !== 'done'; }).length + '</b><span>' + T('prof.open2') + '</span></div></div>' +
+      '<h2>' + L('Points · 8 weeks', 'النقاط · 8 أسابيع') + '</h2><div id="devtrend" class="trend"><p class="sub" style="margin:0">' + L('Reading the points…', 'بيقرأ النقاط…') + '</p></div>' +
+      '<h2>' + L('Monthly note', 'ملاحظة الشهر') + '</h2><div class="acts" style="margin:0 0 8px"><button class="btn" data-devmonth="-1">‹</button><button class="btn ghost" style="flex:3;cursor:default">' + monthLabel(devMonth) + '</button><button class="btn" data-devmonth="1"' + (monthShift(devMonth, 1) > ymd(new Date()).slice(0, 7) ? ' disabled' : '') + '>›</button></div>' +
+      '<label class="fld"><textarea id="devnote" rows="3" maxlength="2000" placeholder="' + L('One thing that improved, one thing for next month', 'حاجة اتحسنت، وحاجة للشهر الجاي') + '">' + esc(note) + '</textarea></label><button class="btn" id="devsave">' + T('save') + '</button>';
+  }
+  function devTrend(uid) {
+    if (!SQL22) { var z = $('#devtrend'); if (z) z.innerHTML = '<p class="sub" style="margin:0">' + L('The 8-week trend needs the activation step first.', 'النقاط على 8 أسابيع محتاجة خطوة التفعيل الأول.') + '</p>'; return; }
+    Store.points.weeks(weekStart(), 8).then(function (rows) {
+      var box = $('#devtrend'); if (!box) return;
+      var by = {}, weeks = [], k;
+      for (k = 7; k >= 0; k--) weeks.push(dPlus(weekStart(), -7 * k));
+      (rows || []).forEach(function (r) { if (r.user_id !== uid) return; var w = String(r.wk).slice(0, 10); by[w] = Number(r.pts || 0); });
+      var vals = weeks.map(function (w) { return by[w] || 0; });
+      var max = Math.max(1, Math.max.apply(null, vals.map(function (v) { return Math.abs(v); })));
+      var total = vals.reduce(function (a, b) { return a + b; }, 0);
+      var best = Math.max.apply(null, vals);
+      var short = function (d) { try { return new Date(d + 'T12:00:00').toLocaleDateString(I18N.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { day: 'numeric', month: 'numeric' }); } catch (e) { return d.slice(5); } };
+      box.innerHTML = '<div class="bars">' + vals.map(function (v, i) {
+        return '<div class="tbar' + (v < 0 ? ' neg' : v === 0 ? ' zero' : '') + '"><i style="height:' + Math.max(3, Math.round(Math.abs(v) / max * 100)) + '%"></i><b dir="ltr">' + (v > 0 ? '+' : '') + v + '</b><span>' + short(weeks[i]) + '</span></div>';
+      }).join('') + '</div><p class="sub" style="margin:8px 0 0">' + L(
+        '8 weeks: <bdi dir="ltr">' + total + '</bdi> points · best week <bdi dir="ltr">+' + best + '</bdi>',
+        '8 أسابيع: <bdi dir="ltr">' + total + '</bdi> نقطة · أقوى أسبوع <bdi dir="ltr">+' + best + '</bdi>') + '</p>';
+    }).catch(function () { var box = $('#devtrend'); if (box) box.innerHTML = '<p class="sub" style="margin:0">' + L('Could not read the points.', 'معرفتش أجيب النقاط.') + '</p>'; });
+  }
+  function devNoteSave(uid, v) {
+    var note = String(v || '').trim().slice(0, 2000), row = (D.dev_notes || []).filter(function (x) { return x.user_id === uid && x.month === devMonth; })[0];
+    act(function () { return row ? Store.update('dev_notes', row.id, { note: note, updated_by: me.id }) : Store.insert('dev_notes', { user_id: uid, month: devMonth, note: note, updated_by: me.id }); }, 'saved').then(function () { staffSheet(uid); });
   }
   function staffSheet(uid) {
     var p = profiles.filter(function (x) { return x.id === uid; })[0]; if (!p || !isAdm()) return;
+    devUid = uid;
     var since = new Date(Date.now() - 30 * 864e5).toISOString(), mine = D.tasks.filter(function (t) { return t.assigned_to === uid; });
     var open = mine.filter(function (t) { return t.status !== 'done'; }), late = open.filter(isLate), done = mine.filter(function (t) { return t.status === 'done'; });
     var att = D.attendance.filter(function (r) { return r.user_id === uid; }).sort(function (x, y) { return y.check_in.localeCompare(x.check_in); }), days = {}; att.filter(function (r) { return r.check_in >= since; }).forEach(function (r) { days[r.check_in.slice(0, 10)] = 1; });
@@ -349,12 +573,17 @@
     var moneyB = '<div class="card"><div class="row"><b>' + monthLabel(payMonth) + '</b><span>' + (pr ? money(netOf(pr)) : L('Not entered', 'لسه ماتسجلش')) + '</span></div>' + (pr ? '<div class="m" style="color:var(--ash);margin-top:6px">' + L('Base', 'الأساسي') + ' ' + money(pr.base) + ' · ' + L('Additions', 'إضافات') + ' ' + money(pr.additions) + ' · ' + L('Deductions', 'خصم') + ' ' + money(pr.deductions) + '</div>' : '') + '<div class="acts" style="margin-top:10px"><button class="btn" data-act="payedit" data-u="' + uid + '">' + L('Edit this month', 'تعديل مرتب الشهر') + '</button></div></div>' + (ex.length ? ex.slice(0, 8).map(function (r) { return '<button class="item" data-expense="' + r.id + '"><div class="t">' + money(r.amount) + ' · ' + T('e.' + r.kind) + '</div><div class="m">' + pill(r.status, T('ls.' + r.status)) + '<span>' + I18N.ago(r.created_at) + '</span></div></button>'; }).join('') : empty);
     var attB = att.length ? att.slice(0, 10).map(function (r) { var d = cairoDay(r.check_in), l = lateMin(r.check_in, d); return '<div class="item" style="cursor:default"><div class="t">' + d + ' · ' + clk(r.check_in) + '</div><div class="m">' + (l ? pill('urgent', L('Late ', 'متأخر ') + l + L(' min', ' د')) : pill('done', L('On time', 'في الميعاد'))) + '</div></div>'; }).join('') : empty;
     var lvB = (lv.slice(0, 6).map(function (l) { return '<button class="item" data-leave="' + l.id + '"><div class="t">' + T('lt.' + l.type) + ' · ' + (l.days || 0) + ' ' + L('d', 'يوم') + '</div><div class="m">' + pill(l.status, T('ls.' + l.status)) + '<span>' + I18N.date(l.start_date) + '</span></div></button>'; }).join('') + rs.slice(0, 3).map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + L('Resignation · last day ', 'استقالة · آخر يوم ') + I18N.date(r.last_day) + '</div><div class="m">' + pill(r.status, T('ls.' + r.status)) + '</div></div>'; }).join('')) || empty;
-    openSheet('<h2>' + esc(p.name || p.email) + '</h2><p class="sub">' + [p.job_title, teamKnown(p.team) ? teamLabel(p.team) : '', T('role.' + p.role)].filter(Boolean).map(esc).join(' · ') + (p.disabled_at ? ' · ' + esc(T('dis.on')) : '') + '</p>' +
+    openSheet('<h2>' + esc(p.name || p.email) + (leadsTeam(uid) ? ' ' + leadChip(uid) : '') + '</h2><p class="sub">' + [specText(p), p.job_title, teamKnown(p.team) ? teamLabel(p.team) : '', T('role.' + p.role)].filter(Boolean).map(esc).join(' · ') + (p.disabled_at ? ' · ' + esc(T('dis.on')) : '') + '</p>' +
       '<div class="two3" style="margin:0 0 12px"><div class="kpi"><b>' + open.length + '</b><span>' + T('prof.open2') + '</span></div><div class="kpi red"><b>' + late.length + '</b><span>' + T('prof.late') + '</span></div><div class="kpi"><b>' + Object.keys(days).length + '</b><span>' + T('prof.days') + '</span></div></div>' +
       '<div class="acts" style="margin:0 0 14px"><button class="btn" data-snt="' + uid + '">' + L('Send a task', 'ابعت Task') + '</button><button class="btn ghost" data-prof="' + uid + '">' + L('Profile and access', 'البروفايل والصلاحيات') + '</button></div>' +
       sec('tasks', L('Tasks', 'المهام'), mine.length, tasksB) + sec('money', L('Money', 'الفلوس'), pr ? money(netOf(pr)) : ex.length, moneyB) + sec('att', T('prof.att'), att.length, attB) + sec('lv', L('Leaves and requests', 'الإجازات والطلبات'), Math.max(0, tot - used) + '/' + tot, lvB) +
+      (SQL22 ? devBlock(p) : '<p class="m" style="color:var(--mut);margin-top:14px">' + L('The development record needs the activation step first.', 'سجل التطوير محتاج خطوة التفعيل الأول.') + '</p>') +
       (NOTES_LIVE ? '<h2>' + L('Private note', 'ملاحظة خاصة') + '</h2><p class="sub">' + L('Only the admins see this.', 'الأدمن بس اللي بيشوفها.') + '</p><label class="fld"><textarea id="anote" rows="3" maxlength="2000" placeholder="' + L('Anything worth remembering about ', 'أي حاجة تستاهل تتفتكر عن ') + esc(p.name || '') + '">' + esc(((D.staff_notes || []).filter(function (x) { return x.user_id === uid; })[0] || {}).note || '') + '</textarea></label><button class="btn" id="anotesave" style="margin-top:8px">' + T('save') + '</button>' : '<p class="m" style="color:var(--mut);margin-top:14px">' + L('Private notes need the activation step first.', 'الملاحظات الخاصة محتاجة خطوة التفعيل الأول.') + '</p>'));
     if (NOTES_LIVE) { var nb = $('#anotesave'); if (nb) nb.onclick = function () { noteSave(uid, $('#anote').value); }; }
+    if (SQL22) {
+      var ds = $('#devsave'); if (ds) ds.onclick = function () { devNoteSave(uid, $('#devnote').value); };
+      devTrend(uid);
+    }
   }
     function addEmpSheet() {
     if (!isAdm()) return;
@@ -376,7 +605,7 @@
       var ok = await act(async function () {
         await Store.rpc('admin_create_account', { p_email: em, p_password: pw, p_name: nm, p_job_title: jt || null, p_role: $('#er').value, p_team: $('#et').value || null });
       }, 'saved');
-      if (ok) { closeSheet(); toast(L('Account created. The password: ', 'الحساب اتعمل. الباسورد: ') + pw); }
+      if (ok) { closeSheet(); toast(L('Account created. Hand over the password you typed, once - they can change it from their profile.', 'الحساب اتعمل. سلّم الباسورد اللي كتبته مرة واحدة، ويقدر يغيّره من حسابه.')); }
     };
   }
   function attAll() {
@@ -396,18 +625,41 @@
 function teamsSheet() {
     if (me.role !== 'admin') return;
     if (!TEAMS_LIVE) { toast(L('Team management is not available yet. The last setup step is still pending.', 'إدارة الفرق مش متاحة لسه. فاضل خطوة تفعيل أخيرة.')); return; }
-    var ts = teamList(), none = profiles.filter(function (p) { return !teamKnown(p.team); });
+    var ts = teamList(), people = profiles.filter(function (p) { return p.role !== 'admin' && !p.disabled_at; }), none = people.filter(function (p) { return !teamKnown(p.team); });
+    var noOneLine = none.length ? '<p class="m" style="color:var(--mut);margin-top:12px">' + arPeople(none.length) + ' ' + L('have no team yet.', 'من غير فريق لسه.') + '</p>' : '';
+    function wire() {
+      if ($('#tadd')) $('#tadd').onclick = function () { teamAdd($('#tnew').value); };
+      if ($('#tnew')) $('#tnew').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); teamAdd($('#tnew').value); } };
+    }
+    /* nothing yet: one obvious action instead of an empty list with the button underneath it */
+    if (!ts.length) {
+      openSheet('<h2>' + L('Teams', 'الفرق') + '</h2>' +
+        '<div class="card" style="text-align:center"><b style="display:block;font-size:17px;margin:2px 0 6px">' + L('No teams yet', 'مفيش فرق لسه') + '</b>' +
+        '<p class="m" style="color:var(--mut);margin:0 0 14px">' + L('Make the first team, then add people into it and pick its leader.', 'اعمل أول فريق، وبعدين ضيف فيه الناس واختار الليدر.') + '</p>' +
+        '<input id="tnew" maxlength="40" placeholder="' + L('Team name', 'اسم الفريق') + '" autocomplete="off" style="margin-bottom:10px">' +
+        '<button class="btn" id="tadd" style="width:100%">' + L('Create the team', 'اعمل الفريق') + '</button>' +
+        (none.length ? '<p class="m" style="color:var(--mut);margin:12px 0 0">' + arPeople(none.length) + ' ' + L('have no team yet.', 'من غير فريق لسه.') + '</p>' : '') + '</div>');
+      wire();
+      return;
+    }
     openSheet('<h2>' + L('Teams', 'الفرق') + '</h2><p class="sub">' + L('Name them anything. Renaming keeps everyone in place. A team with people in it cannot be removed until you move them.', 'سمّيهم زي ما تحب. تغيير الاسم بيسيب كل واحد في مكانه. الفريق اللي فيه ناس مينفعش يتمسح قبل ما تنقلهم.') + '</p>' +
-      (ts.length ? ts.map(function (t) {
-        var ms = profiles.filter(function (p) { return p.team === t.id; });
-        return '<div class="card"><label class="fld" style="margin:0 0 8px"><span>' + ms.length + ' ' + L('people', 'شخص') + '</span><input data-tname="' + t.id + '" maxlength="40" value="' + esc(t.name) + '" autocomplete="off"></label>' +
-          (ms.length ? '<div class="pick" style="margin-bottom:8px">' + ms.map(function (p) { return '<button class="pk on" data-prof="' + p.id + '">' + avatar(p) + '<span>' + esc(p.name || p.email) + '</span></button>'; }).join('') + '</div>' : '<p class="m" style="color:var(--mut);margin:0 0 8px">' + L('Nobody yet. Pick a team on a person\'s profile.', 'لسه محدش. اختار الفريق من بروفايل أي شخص.') + '</p>') +
+      ts.map(function (t) {
+        var ms = people.filter(function (p) { return p.team === t.id; });
+        var pool = people.filter(function (p) { return p.team !== t.id; });
+        return '<div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin:0 0 10px"><b style="font-size:16px">' + esc(t.name) + '</b><span class="m" style="color:var(--mut)">' + arPeople(ms.length) + '</span></div>' +
+          '<label class="fld" style="margin:0 0 8px"><span>' + L('Team name', 'اسم الفريق') + '</span><input data-tname="' + t.id + '" maxlength="40" value="' + esc(t.name) + '" autocomplete="off"></label>' +
+          (ms.length ? '<div class="pick" style="margin-bottom:8px">' + ms.map(function (p) { return '<button class="pk on tmchip" data-prof="' + p.id + '"><span>' + esc(p.name || p.email) + '<small>' + esc(specText(p)) + (t.leader_id === p.id ? ' · ' + L('leader', 'ليدر') : '') + '</small></span></button>'; }).join('') + '</div>' : '<p class="m" style="color:var(--mut);margin:0 0 8px">' + L('Nobody in this team yet.', 'لسه محدش في الفريق ده.') + '</p>') +
+          '<label class="fld" style="margin:0 0 8px"><span>' + L('Leader', 'الليدر') + '</span><select data-tlead="' + t.id + '"><option value="">' + L('No leader yet', 'لسه مفيش ليدر') + '</option>' + ms.map(function (p) { return '<option value="' + p.id + '"' + (t.leader_id === p.id ? ' selected' : '') + '>' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>' +
+          (pool.length ? '<label class="fld" style="margin:0 0 8px"><span>' + L('Add someone to this team', 'ضيف حد للفريق ده') + '</span><select data-tadd="' + t.id + '"><option value="">' + L('Pick a person', 'اختار حد') + '</option>' + pool.map(function (p) { return '<option value="' + p.id + '">' + esc(p.name || p.email) + (teamKnown(p.team) ? ' · ' + esc(teamLabel(p.team)) : ' · ' + L('no team', 'من غير فريق')) + '</option>'; }).join('') + '</select></label>' : '') +
+          '<p class="sub" style="margin:-2px 0 10px">' + L('A task sent through the leader lands on him, and he hands it to whoever on the group.', 'التاسك اللي بتيجي عن طريق الليدر بتقف عليه الأول، وهو بيوزّعها على اللي في الفريق.') + '</p>' +
           '<button class="btn ghost danger" data-tdel2="' + t.id + '">' + L('Remove team', 'مسح الفريق') + '</button></div>';
-      }).join('') : '<div class="chempty">' + L('No teams yet.', 'مفيش فرق لسه.') + '</div>') +
-      '<h2>' + L('New team', 'فريق جديد') + '</h2><div class="row"><input id="tnew" maxlength="40" placeholder="' + L('Team name', 'اسم الفريق') + '" autocomplete="off"><button class="btn" id="tadd">' + L('Add', 'ضيف') + '</button></div>' +
-      (none.length ? '<p class="m" style="color:var(--mut);margin-top:12px">' + none.length + ' ' + L('people have no team.', 'ناس من غير فريق.') + '</p>' : ''));
-    $('#tadd').onclick = function () { teamAdd($('#tnew').value); };
-    $('#tnew').onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); teamAdd($('#tnew').value); } };
+      }).join('') +
+      '<h2>' + L('New team', 'فريق جديد') + '</h2><div class="row"><input id="tnew" maxlength="40" placeholder="' + L('Team name', 'اسم الفريق') + '" autocomplete="off"><button class="btn" id="tadd">' + L('Add', 'ضيف') + '</button></div>' + noOneLine);
+    wire();
+  }
+  function teamLeadSet(id, uid) {
+    var t = teamList().filter(function (x) { return x.id === id; })[0]; if (!t) return;
+    act(function () { return Store.update('teams', id, { leader_id: uid || null }); }, 'saved').then(function () { teamsSheet(); });
   }
   function teamClean(v) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40); }
   function teamDup(name, except) { return teamList().some(function (t) { return t.id !== except && t.name.trim().toLowerCase() === name.toLowerCase(); }); }
@@ -467,26 +719,58 @@ function teamsSheet() {
       if (ok) { closeSheet(); toast(L('Cleared ', 'اتمسح ') + cnt); } else $('#clgo').disabled = false;
     };
   }
-  async function act(fn, okMsg) { try { await fn(); await load(); render(0); if (okMsg) toast(T(okMsg)); return true; } catch (e) { if (e && e.cancel) return false; toast(failMsg(e)); return false; } }
+  /* a write used to refetch all 25 tables; now only the tables the action actually touched */
+  var TOUCH = null;
+  function trackWrites() {
+    if (window.__writeTracked) return; window.__writeTracked = 1;
+    ['insert', 'update', 'remove'].forEach(function (k) { var f = Store[k]; Store[k] = function (t) { if (TOUCH) TOUCH[t] = 1; return f.apply(Store, arguments); }; });
+    var ns = Store.noteSave; if (ns) Store.noteSave = function () { if (TOUCH) TOUCH.notifications = 1; return ns.apply(Store, arguments); };
+    var rp = Store.rpc; if (rp) Store.rpc = function () { if (TOUCH) TOUCH['__rpc'] = 1; return rp.apply(Store, arguments); };
+  }
+  async function refreshTables(tabs) {
+    var names = Object.keys(tabs || {}).filter(function (x) { return x !== '__rpc'; });
+    if (!names.length || tabs['__rpc']) return load();
+    await Promise.all(names.map(function (n) { return Store.list(n).then(function (rows) { D[n] = rows; }).catch(function () {}); }));
+  }
+  async function act(fn, okMsg) {
+    try {
+      trackWrites(); TOUCH = {}; var tabs;
+      try { await fn(); } finally { tabs = TOUCH || {}; TOUCH = null; }
+      await refreshTables(tabs); render(0); if (okMsg) toast(T(okMsg)); return true;
+    } catch (e) { if (e && e.cancel) return false; toast(failMsg(e)); return false; }
+  }
 
   /* ---------- panels ---------- */
-  var EMPTY = function () { return '<div class="empty e-' + (ORDER[cur] || 'home') + '"><svg class="emptyeye" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/></svg><div>' + EMPTYTXT() + '</div></div>'; };
+  var EMPTY = function (kind) { return '<div class="empty e-' + (kind || ORDER[cur] || 'home') + '"><svg class="emptyeye" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/><circle cx="24" cy="24" r="6" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".55"/></svg><div>' + EMPTYTXT(kind) + '</div></div>'; };
   function openLbl(n) { return I18N.lang === 'ar' ? (n ? 'Tasks مفتوحة: ' + n : 'مفيش Tasks مفتوحة') : (n === 0 ? 'No open tasks' : n + (n === 1 ? ' open task' : ' open tasks')); }
-  function EMPTYTXT() { var m = { home: ['All quiet. Nothing needs you.', 'هادي. مفيش حاجة محتاجاك.'], tasks: [(isMgr() ? 'No tasks here. Tap + to add one.' : 'No tasks here.'), 'مفيش مهام هنا.'], attend: ['No check-ins yet.', 'مفيش حضور متسجل لسه.'], leaves: ['No leave requests.', 'مفيش طلبات إجازة.'], clients: [(isMgr() ? 'No clients yet. Tap + to add one.' : 'No clients yet.'), 'مفيش عملاء لسه.'], expenses: ['No expenses yet.', 'مفيش مصروفات لسه.'], assets: ['No files yet. Tap New asset to add a link.', 'مفيش ملفات لسه. دوس ملف جديد وضيف لينك.'], resign: ['No resignations.', 'مفيش استقالات.'], materials: ['No clients yet. Admins add clients and their files here.', 'مفيش عملاء لسه. الأدمن بيضيف العملاء وملفاتهم هنا.'], me: ['Nothing here.', 'مفيش حاجة هنا.'] }[ORDER[cur] || 'home']; return m ? L(m[0], m[1]) : T('none'); }
+  function EMPTYTXT(kind) { var m = { home: ['All quiet. Nothing needs you.', 'هادي. مفيش حاجة محتاجاك.'], tasks: [(isMgr() ? 'No tasks here. Tap + to add one.' : 'No tasks here.'), 'مفيش مهام هنا.'], attend: ['No check-ins yet.', 'مفيش حضور متسجل لسه.'], leaves: ['No leave requests.', 'مفيش طلبات إجازة.'], clients: [(isMgr() ? 'No clients yet. Tap + to add one.' : 'No clients yet.'), 'مفيش عملاء لسه.'], expenses: ['No expenses yet.', 'مفيش مصروفات لسه.'], assets: ['No files yet. Tap New asset to add a link.', 'مفيش ملفات لسه. دوس ملف جديد وضيف لينك.'], resign: ['No resignations.', 'مفيش استقالات.'], materials: ['No clients yet. Admins add clients and their files here.', 'مفيش عملاء لسه. الأدمن بيضيف العملاء وملفاتهم هنا.'], me: ['Nothing here.', 'مفيش حاجة هنا.'],
+    notifications: ['Nothing waiting. You are all caught up.', 'مفيش حاجة مستنياك. كله متابع.'],
+    log: ['No decisions recorded yet.', 'مفيش قرارات متسجلة لسه.'],
+    seen: ['Nobody has seen it yet.', 'لسه محدش شافه.'],
+    notseen: ['Everyone has seen it.', 'كله شافه.'],
+    prof: ['Nothing done yet.', 'لسه مفيش حاجة خلصت.'],
+    chat: ['No messages yet. Say the first word.', 'مفيش رسايل لسه. ابدأ إنت.'],
+    staff: ['No employees yet.', 'مفيش موظفين لسه.'],
+    inbox: ['The inbox is empty.', 'الصندوق فاضي.'],
+    salary: ['No salary is set yet.', 'المرتب لسه متحددش.'],
+    points: ['No points yet this month.', 'مفيش نقاط الشهر ده لسه.'],
+    attpresent: ['Nobody has checked in for this day.', 'محدش سجّل حضوره في اليوم ده.'],
+    attabsent: ['Everyone checked in.', 'كله سجّل حضوره.'],
+    atthist: ['No check-ins on your record yet.', 'مفيش حضور متسجل في سجلك لسه.'] }[kind || ORDER[cur] || 'home']; return m ? L(m[0], m[1]) : T('none'); }
   var ENNAME = { inbox: 'INBOX', staff: 'EMPLOYEES', expenses: 'EXPENSES', salary: 'SALARY', points: 'POINTS', assets: 'ASSETS', home: 'DASHBOARD', tasks: 'TASKS', attend: 'ATTENDANCE', leaves: 'LEAVES', clients: 'CLIENTS', materials: 'MATERIALS', chat: 'CHAT', resign: 'RESIGNATIONS', me: 'PROFILE' };
   var V = {};
   V.staff = staffView;
   /* قسم «الصندوق»: موديول مستقل بيرسم جوه العنصر ده (js/inbox.core.js + js/inbox.ui.js) */
   V.inbox = function () { return '<div id="ibxhost" class="ibx-host"></div>'; };
   V.home = function () {
-    var myOpen = D.tasks.filter(function (t) { return (t.assigned_to === me.id || (t.team && t.created_by !== me.id && !acked(t, me.id))) && t.status !== 'done'; }).length;
+    var myOpen = D.tasks.filter(taskOpenMine).length;
     var pend = D.leaves.filter(function (l) { return l.status === 'pending' && (isMgr() || l.user_id === me.id); }).length;
     var act = D.clients.filter(function (c) { return c.status === 'active'; }).length;
     var allOpen = D.tasks.filter(function (t) { return t.status !== 'done'; }).length;
     var need = isMgr() ? pend + D.expenses.filter(function (r) { return r.status === 'pending'; }).length + D.resignations.filter(function (r) { return r.status === 'pending'; }).length : 0;
     var used = D.leaves.filter(function (l) { return l.user_id === me.id && l.type === 'annual' && l.status !== 'rejected' && l.status !== 'cancelled'; }).reduce(function (a, l) { return a + (l.days || 0); }, 0);
     var tot = CFG.annualLeaveDays || 21, left = Math.max(0, tot - used);
-    var h = '<h1>' + T('hi') + ' ' + esc((me.name || '').split(' ')[0]) + '</h1><button class="item" data-act="gsearch" style="margin:4px 0 14px;color:var(--mut)">' + L('Search tasks, clients, people, files', 'ابحث في المهام والعملاء والفريق والملفات') + '</button>' + '' + banners() + (isAdm() && pendReq() ? '<button class="item" data-act="accreq" style="margin:0 0 14px"><div class="t">' + T('acc.h') + ' <span class="cdot">' + pendReq() + '</span></div><div class="m"><span>' + T('acc.line') + '</span></div></button>' : '') + '<div class="grid">' +
+    var h = '<h1>' + T('hi') + ' ' + esc((me.name || '').split(' ')[0]) + '</h1><button class="item" data-act="gsearch" style="margin:4px 0 14px;color:var(--mut)">' + L('Search tasks, clients, people, files', 'ابحث في المهام والعملاء والفريق والملفات') + '</button>' + '' + (function () { var mc = myCheckin(), off = (mc || !reqFor(cairoDay(Date.now()))); return '<button class="item" id="homeatt"' + (off ? ' disabled' : '') + ' style="margin:0 0 14px"><div class="t">' + (mc ? L('Checked in · ', 'تم تسجيل الحضور · ') + hm12(mc.check_in) : T('att.checkin')) + '</div><div class="m"><span>' + L('Today · Cairo', 'النهاردة · القاهرة') + '</span>' + (mc ? '<span>' + L('On the record', 'متسجل') + '</span>' : '') + '</div></button>'; })() + banners() + (isAdm() && pendReq() ? '<button class="item" data-act="accreq" style="margin:0 0 14px"><div class="t">' + T('acc.h') + ' <span class="cdot">' + pendReq() + '</span></div><div class="m"><span>' + T('acc.line') + '</span></div></button>' : '') + '<div class="grid">' +
       '<div class="kpi red"><b>' + (isMgr() ? need : myOpen) + '</b><span>' + (isMgr() ? T('k.pending') : T('k.tasks')) + '</span></div>' +
       '<div class="kpi"><b>' + (isMgr() ? allOpen : pend) + '</b><span>' + (isMgr() ? T('k.tasks') : T('k.leaves')) + '</span></div>' +
       '<div class="kpi"><b>' + act + '</b><span>' + T('k.clients') + '</span></div>' +
@@ -505,7 +789,7 @@ function teamsSheet() {
     var kinds = [['all', L('All', 'الكل')], ['tasks', L('Tasks', 'Tasks')], ['leaves', L('Leaves', 'الإجازات')], ['resign', L('Resignations', 'الاستقالات')]].filter(function (k) { return k[0] === 'all' || ev.some(function (e) { return e.p === k[0]; }); });
     if (kinds.length > 2) h += '<div class="chips">' + kinds.map(function (k) { return '<button class="chip' + (filters.act === k[0] ? ' on' : '') + '" data-f="act:' + k[0] + '">' + k[1] + '</button>'; }).join('') + '</div>';
     if (filters.act !== 'all') ev = ev.filter(function (e) { return e.p === filters.act; });
-    h += ev.length ? ev.slice(0, 8).map(function (e) { return '<button class="item" data-go="' + e.p + '"><div class="t">' + esc(e.txt) + '</div><div class="m">' + pill(e.st, T(e.k + e.st)) + '<span>' + esc(nameOf(e.who)) + '</span><span>' + I18N.ago(e.at) + '</span></div></button>'; }).join('') : EMPTY();
+    h += ev.length ? ev.slice(0, 8).map(function (e) { return '<button class="item" data-go="' + e.p + '"><div class="t">' + esc(e.txt) + '</div><div class="m">' + pill(e.st, T(e.k + e.st)) + '<span>' + esc(nameOf(e.who)) + '</span><span>' + I18N.ago(e.at) + '</span></div></button>'; }).join('') : (switched ? '' : EMPTY());
     return h;
   };
   /* ---------- deadlines view for tasks ---------- */
@@ -525,31 +809,99 @@ function teamsSheet() {
       }).join('') + '</div>';
     }).join('');
   }
+  var BOARD_PAGE = 60, boardShown = BOARD_PAGE, BOARD_FIRST = 8;
+  /* v144: how long a task gets, on the card. The v142 layer called taskDurationLabel and never
+     defined it, so every card threw a ReferenceError and the board never painted at all. Arabic
+     counts the way the team says it (يوم، يومين، أيام), and a task with no estimate falls back to
+     the due date the card used to show. */
+  function durWord(n, hours) {
+    n = Number(n) || 0;
+    if (hours) return L(n === 1 ? '1 hour' : n + ' hours', n === 1 ? 'ساعة' : n === 2 ? 'ساعتين' : n <= 10 ? n + ' ساعات' : n + ' ساعة');
+    return L(n === 1 ? '1 day' : n + ' days', n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? n + ' أيام' : n + ' يوم');
+  }
+  function taskDurationLabel(t) {
+    if (!t) return '';
+    var v = t.estimate_value, n = Number(v);
+    if (v == null || v === '' || !isFinite(n) || n <= 0) return t.due_date ? '<span>' + I18N.date(t.due_date) + '</span>' : '';
+    return '<span>' + esc(durWord(n, t.estimate_unit === 'hours')) + '</span>';
+  }
+  /* one card's markup, so the board can paint the first screenful and fill the rest after paint */
+  function taskCard(t) {
+    var late = isLate(t), soon = isSoon(t);
+    return '<button class="item note ' + (late ? 'nr' : t.status === 'done' ? 'ng' : t.status === 'in_progress' ? 'nb2' : 'ny') + '" data-task="' + t.id + '"><div class="t">' + esc(t.title) + '</div>' + (t.description ? '<p class="nd">' + esc(String(t.description).slice(0, 70)) + '</p>' : '') + '<div class="m">' + pill(t.status, T('st.' + t.status)) + (t.points_value != null ? '<span class="pill pnum" dir="ltr">+' + Number(t.points_value) + '</span>' : '') + (late ? pill('urgent', T('overdue')) : soon ? pill('high', T('soon')) : '') + taskDurationLabel(t) + ckChip(t) + '</div>' + (t.client_id || (isMgr() && scope === 'all' && t.assigned_to) ? '<div class="nf">' + (t.client_id ? clientChip(t.client_id) : '') + (isMgr() && scope === 'all' && t.assigned_to ? '<span>' + esc((nameOf(t.assigned_to) || '').split(' ')[0]) + '</span>' : '') + '</div>' : '') + '</button>';
+  }
   V.tasks = function () {
-    var rows = D.tasks.filter(function (t) { return (isMgr() && scope === 'all') || t.assigned_to === me.id || t.created_by === me.id || t.team; }).filter(function (t) { return filters.tasks === 'all' || t.status === filters.tasks; });
+    var rows = D.tasks.filter(function (t) { return (isMgr() && scope === 'all') || taskMine(t); }).filter(function (t) { return filters.tasks === 'all' || t.status === filters.tasks; });
     var po = { urgent: 0, high: 1, normal: 2, low: 3 };
     rows.sort(function (a, b) { return (a.status === 'done') - (b.status === 'done') || po[a.priority] - po[b.priority] || (a.due_date || '9').localeCompare(b.due_date || '9'); });
     var h = '<h1>' + T('tasks') + '</h1>' + scopeBar() + chipBar('tasks', ['todo', 'in_progress', 'done'], 'st.');
     h += viewBar();
     if (filters.view === 'deadlines') return h + deadlines(rows);
-    h += rows.length ? '<div class="board">' + rows.map(function (t, k) { var late = isLate(t), soon = isSoon(t); return '<button class="item note ' + (late ? 'nr' : t.status === 'done' ? 'ng' : t.status === 'in_progress' ? 'nb2' : 'ny') + '" data-task="' + t.id + '"><div class="t">' + esc(t.title) + '</div>' + (t.description ? '<p class="nd">' + esc(String(t.description).slice(0, 70)) + '</p>' : '') + '<div class="m">' + pill(t.status, T('st.' + t.status)) + (t.points_value != null ? '<span class="pill pnum" dir="ltr">+' + Number(t.points_value) + '</span>' : '') + (late ? pill('urgent', T('overdue')) : soon ? pill('high', T('soon')) : '') + (t.due_date ? '<span>' + I18N.date(t.due_date) + '</span>' : '') + ckChip(t) + '</div>' + (t.client_id || (isMgr() && scope === 'all' && t.assigned_to) ? '<div class="nf">' + (t.client_id ? '<span class="ncl">' + esc(clientName(t.client_id)) + '</span>' : '') + (isMgr() && scope === 'all' && t.assigned_to ? '<span>' + esc((nameOf(t.assigned_to) || '').split(' ')[0]) + '</span>' : '') + '</div>' : '') + '</button>'; }).join('') + '</div>' : EMPTY();
+    var vis = rows.slice(0, boardShown);
+    V.lastBoard = vis;
+    h += vis.length ? '<div class="board" id="boardgrid">' + vis.slice(0, BOARD_FIRST).map(taskCard).join('') + '</div>' : EMPTY();
+    if (rows.length > vis.length) h += '<div class="acts"><button class="btn ghost" data-more="1">' + L('Show more', 'عرض المزيد') + ' (' + (rows.length - vis.length) + ')</button></div>';
     if (me.role === 'admin' && D.tasks.length) h += '<div class="acts" style="margin-top:18px"><button class="btn ghost danger" data-act="clr:tasks">' + L('Clear all tasks', 'مسح كل الـ Tasks') + '</button></div>';
     return h;
   };
-  function hm(s) { return new Date(s).toLocaleTimeString(I18N.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); }
-  function cairoDay(ms) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
+  /* formatters built once: these run per task card on every board render */
+  var DF_HM = null, DF_CAIRO_DAY = null, DF_HM24 = null;
+  try { DF_HM = { ar: new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }), en: new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }) }; } catch (e) { DF_HM = null; }
+  /* ---------- the Cairo clock (v145) ----------
+     Every attendance time is read and drawn in Cairo, whatever zone the device is set to. Intl with
+     the real zone is the source of truth, so a change to Egypt's rules is picked up without a code
+     change; it is probed once here, because some builds ship without the IANA database and throw
+     for any zone. The old fallbacks then quietly used the device clock, which is how a check-in at
+     09:22 Cairo came out as 07:22 on a UTC machine and was then judged on time against a 09:00
+     start. When the probe fails the zone is computed from Egypt's own rule: UTC+2, and one hour more
+     from the last Friday of April 00:00 to the last Thursday of October 24:00. */
+  var CAIRO_F = (function () {
+    try {
+      var f = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+      if (f.format(new Date(Date.UTC(2026, 0, 1, 10, 0))) === '12:00' && f.format(new Date(Date.UTC(2026, 6, 1, 10, 0))) === '13:00') return f;
+    } catch (e) {}
+    return null;
+  })();
+  function cairoShift(ms) {
+    var y = new Date(ms).getUTCFullYear();
+    var a = new Date(Date.UTC(y, 3, 30)), o = new Date(Date.UTC(y, 9, 31));
+    var start = Date.UTC(y, 3, 30 - ((a.getUTCDay() + 2) % 7), 0, 0) - 120 * 60000;          /* last Friday of April, 00:00 local */
+    var end = Date.UTC(y, 9, 31 - ((o.getUTCDay() + 3) % 7) + 1, 0, 0) - 180 * 60000;       /* last Thursday of October, 24:00 local */
+    return (ms >= start && ms < end) ? 180 : 120;
+  }
+  function cairoParts(ms) {
+    var t = (ms instanceof Date) ? ms.getTime() : (typeof ms === 'number' ? ms : new Date(ms).getTime());
+    if (!isFinite(t)) return { day: '', hm: '', mins: 0 };
+    if (CAIRO_F) {
+      var o = {}, parts = CAIRO_F.formatToParts(new Date(t));
+      parts.forEach(function (x) { o[x.type] = x.value; });
+      var h = (+o.hour) % 24;
+      return { day: o.year + '-' + o.month + '-' + o.day, hm: ('0' + h).slice(-2) + ':' + o.minute, mins: h * 60 + (+o.minute) };
+    }
+    var d = new Date(t + cairoShift(t) * 60000), p2 = function (n) { return ('0' + n).slice(-2); };
+    return { day: d.getUTCFullYear() + '-' + p2(d.getUTCMonth() + 1) + '-' + p2(d.getUTCDate()), hm: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()), mins: d.getUTCHours() * 60 + d.getUTCMinutes() };
+  }
+  function hm(s) { try { if (DF_HM) return DF_HM[I18N.lang === 'ar' ? 'ar' : 'en'].format(new Date(s)); } catch (e) {} return new Date(s).toLocaleTimeString(I18N.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { hour: '2-digit', minute: '2-digit' }); }
+  function cairoDay(ms) { return cairoParts(ms).day; }
   function myCheckin() { var d = cairoDay(Date.now()); return D.attendance.filter(function (r) { return r.user_id === me.id && cairoDay(r.check_in) === d; })[0]; }
+  /* the line under the check-in button. One builder, so the page and the press handler print
+     exactly the same thing. */
+  function attLine(r) {
+    if (!r || !r.check_in) return '';
+    var lm = lateMin(r.check_in, cairoDay(r.check_in));
+    return L('You checked in at ', 'سجّلت حضورك الساعة ') + '<span>' + hm12(r.check_in) + '</span>' + (lm === null ? '' : ' · <b style="color:' + (lm > 0 ? 'var(--red)' : 'var(--ash)') + '">' + (lm > 0 ? L(lm + ' min late', 'متأخر ' + lm + ' دقيقة') : L('On time', 'في الميعاد')) + '</b>');
+  }
   var attDay = null, reqDay = null;
-  function cairoOffMin() { try { var p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', timeZoneName: 'shortOffset' }).formatToParts(new Date()), z = (p.filter(function (x) { return x.type === 'timeZoneName'; })[0] || {}).value || 'GMT+2', m = /([+-])(\d{1,2})/.exec(z); return m ? (m[1] === '-' ? -1 : 1) * (+m[2]) * 60 : 120; } catch (e) { return 120; } }
+  function cairoOffMin() { return cairoShift(Date.now()); }
   function cairoAt(day, hm) { var o = cairoOffMin(), s = o < 0 ? '-' : '+', v = Math.abs(o); return day + 'T' + (hm || '09:00') + ':00' + s + ('0' + Math.floor(v / 60)).slice(-2) + ':' + ('0' + (v % 60)).slice(-2); }
   function reqFor(day) { var r = (D.attendance_required || []).filter(function (x) { return x.day === day; })[0]; return r ? String(r.required_time) : null; }
   function hmMins(t) { if (!t) return null; var p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
-  function cairoMins(ms) { try { var p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(ms)).split(':'); return (+p[0]) * 60 + (+p[1]); } catch (e) { var d = new Date(ms); return d.getHours() * 60 + d.getMinutes(); } }
-  function hm24(s) { try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(s)); } catch (e) { return hm(s); } }
+  function cairoMins(ms) { return cairoParts(ms).mins; }
+  function hm24(s) { return cairoParts(s).hm; }
   function to12(t) {
     if (!t) return '';
     var p = String(t).split(':'); var h = +p[0] || 0, m = p[1] || '00';
-    var ap = h >= 12 ? 'م' : 'ص'; var hh = h % 12; if (hh === 0) hh = 12;
+    var ap = h >= 12 ? L('PM', 'م') : L('AM', 'ص'); var hh = h % 12; if (hh === 0) hh = 12;
     return ('0' + hh).slice(-2) + ':' + String(m).slice(0, 2) + ' ' + ap;
   }
   function from12(v) {
@@ -568,7 +920,10 @@ function teamsSheet() {
   }
   function hm12(ms) { return to12(hm24(ms)); }
   function lateMin(checkIn, day) { var req = hmMins(reqFor(day)); if (req === null) return null; var m = cairoMins(checkIn) - req; return m > 0 ? m : 0; }
-  function staffOnly() { return profiles.filter(function (p) { return p.role === 'employee' && !p.disabled_at; }); }
+  /* one definition of "the team" for every screen: people who work here (managers included),
+     never the two admins, never a disabled account */
+  function teamPeople() { return profiles.filter(function (p) { return p.role !== 'admin' && !p.disabled_at; }); }
+  function staffOnly() { return teamPeople(); }
     function attToday() {
     var d = cairoDay(Date.now()), stf = staffOnly(), first = {};
     D.attendance.filter(function (r) { return cairoDay(r.check_in) === d; }).forEach(function (r) { if (!first[r.user_id] || r.check_in < first[r.user_id].check_in) first[r.user_id] = r; });
@@ -588,8 +943,9 @@ V.attend = function () {
     var h = '<h1>' + T('attend') + '</h1><div class="card" style="text-align:center">' +
       (reqToday ? '<div style="color:var(--ash)">' + L('Check-in time today · Cairo', 'ميعاد حضور النهاردة · القاهرة') + '</div><div style="font:800 44px Archivo;margin:8px 0 16px">' + to12(reqToday) + '</div>'
         : '<h2 style="margin-top:0">' + L('No check-in time set for today', 'ميعاد اليوم لسه متحددش') + '</h2><p class="sub">' + L('You can check in now. Lateness is counted only when a time is set.', 'تقدر تسجّل حضورك. مش هنحسب تأخير من غير ميعاد محدد.') + '</p>') +
-      '<button class="btn ' + (isMgr() ? 'ghost' : 'big') + '" id="attbtn"' + (mine ? ' disabled' : '') + '>' + (mine ? L('Checked in', 'تم تسجيل الحضور') : T('att.checkin')) + '</button>' +
-      (mine ? '<div style="margin-top:12px;color:var(--ash)">' + L('You checked in at ', 'سجّلت حضورك الساعة ') + '<span>' + hm12(mine.check_in) + '</span>' + (lm === null ? '' : ' · <b style="color:' + (lm > 0 ? 'var(--red)' : 'var(--ash)') + '">' + (lm > 0 ? L(lm + ' min late', 'متأخر ' + lm + ' دقيقة') : L('On time', 'في الميعاد')) + '</b>') + '</div>' : '') + '</div>';
+      '<button class="btn ' + (isMgr() ? 'ghost' : 'big') + '" id="attbtn"' + (mine || !reqFor(cairoDay(Date.now())) ? ' disabled' : '') + '>' + (mine ? L('Checked in', 'تم تسجيل الحضور') : T('att.checkin')) + '</button>' +
+      (!mine && !reqFor(cairoDay(Date.now())) ? '<p class="m" style="color:var(--mut);margin:8px 0 0">' + L('The admins have not set today\'s time yet. Check-in opens when they do.', 'الإدارة لسه محددتش ميعاد النهاردة. الحضور بيفتح أول ما تحدد.') + '</p>' : '') +
+      '<div id="attwhen" style="margin-top:12px;color:var(--ash)"' + (mine ? '' : ' hidden') + '>' + (mine ? attLine(mine) : '') + '</div></div>';
     if (isMgr()) {
       var days = []; for (var i = 0; i < 14; i++) days.push(cairoDay(Date.now() - i * 864e5));
       if (!attDay || days.indexOf(attDay) < 0) attDay = days[0];
@@ -607,12 +963,12 @@ V.attend = function () {
           '<label class="fld"><span>' + L('Time', 'الميعاد') + '</span><input type="text" id="reqtime" inputmode="text" autocomplete="off" placeholder="' + L('e.g. 6:00 pm', 'مثال 6:00 م') + '" dir="ltr" style="font:800 30px Archivo" value="' + (reqFor(reqDay) ? to12(reqFor(reqDay)) : '') + '"></label>' +
           '<button class="btn big" id="reqsave">' + L('Save time', 'حفظ الميعاد') + '</button>' +
           '<p class="sub" style="margin:12px 0 0">' + L('Applies to the day above. Changes are written to the activity log.', 'الميعاد بيتطبق على اليوم اللي فوق. التغيير بيتسجل في سجل النشاط.') + '</p></div>' : '') +
-        '<div class="card"><div class="row"><b>' + L('Attendance', 'نسبة الحضور') + '</b><span dir="ltr"><b>' + pc + '%</b> · ' + here.length + ' / ' + staff.length + '</span></div><div class="bar"><i style="width:' + pc + '%"></i></div></div>' +
-        '<h2>' + L('Attended', 'حضروا') + ' (' + here.length + ')</h2>' + (here.length ? here.map(function (p) { var l = lateMin(first[p.id].check_in, attDay); return '<div class="card row"><b>' + esc(p.name || p.email) + '</b>' + (l === null ? '' : pill(l > 0 ? 'urgent' : 'done', l > 0 ? L(l + ' min late', 'متأخر ' + l + ' دقيقة') : L('On time', 'في الميعاد'))) + '<span>' + hm12(first[p.id].check_in) + '</span></div>'; }).join('') : EMPTY()) +
-        '<h2>' + L('Did not attend', 'ما حضروش') + ' (' + away.length + ')</h2>' + (away.length ? away.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)">-</span></div>'; }).join('') : EMPTY());
+        '<div class="card"><div class="row"><b>' + L('Attendance', 'نسبة الحضور') + ' · ' + L('the team', 'الفريق') + '</b><span dir="ltr"><b>' + pc + '%</b> · ' + here.length + ' / ' + staff.length + '</span></div><div class="bar"><i style="width:' + pc + '%"></i></div><p class="m" style="color:var(--mut);margin:8px 0 0">' + L('Counts everyone who works here: ' + staff.length + ' people, without the admins.', 'بيتحسب كل اللي بيشتغل هنا: ' + staff.length + ' شخص، من غير الأدمن.') + '</p></div>' +
+        '<h2>' + L('Attended', 'حضروا') + ' (' + here.length + ')</h2>' + (here.length ? here.map(function (p) { var l = lateMin(first[p.id].check_in, attDay); return '<div class="card row"><b>' + esc(p.name || p.email) + '</b>' + (l === null ? '' : pill(l > 0 ? 'urgent' : 'done', l > 0 ? L(l + ' min late', 'متأخر ' + l + ' دقيقة') : L('On time', 'في الميعاد'))) + '<span>' + hm12(first[p.id].check_in) + '</span></div>'; }).join('') : EMPTY('attpresent')) +
+        '<h2>' + L('Did not attend', 'ما حضروش') + ' (' + away.length + ')</h2>' + (away.length ? away.map(function (p) { return '<div class="card row"><b>' + esc(p.name || p.email) + '</b><span style="color:var(--ash)">-</span></div>'; }).join('') : EMPTY('attabsent'));
     } else {
       var my = D.attendance.filter(function (r) { return r.user_id === me.id; }).sort(function (a, b) { return b.check_in.localeCompare(a.check_in); }).slice(0, 40);
-      h += '<h2>' + T('att.hist') + '</h2>' + (my.length ? my.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + I18N.date(r.check_in) + '</div><div class="m"><span>' + hm12(r.check_in) + '</span>' + pill('done', T('att.in')) + '</div></div>'; }).join('') : EMPTY());
+      h += '<h2>' + T('att.hist') + '</h2>' + (my.length ? my.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + I18N.date(r.check_in) + '</div><div class="m"><span>' + hm12(r.check_in) + '</span>' + pill('done', T('att.in')) + '</div></div>'; }).join('') : EMPTY('atthist'));
     }
     h += '<div style="height:190px"></div>';
     if (me.role === 'admin' && D.attendance.length) h += '<div class="acts" style="margin-top:18px"><button class="btn ghost danger" data-act="clr:attendance">' + L('Clear attendance record', 'مسح سجل الحضور') + '</button></div>';
@@ -762,7 +1118,7 @@ V.attend = function () {
     var h = '<div class="acts" style="margin:0 0 10px"><button class="btn ghost" data-act="chback">‹ ' + T('back') + '</button></div><h1>' + L('Chat', 'المحادثة') + '</h1>';
     if (!isAdm()) { setTimeout(function () { chatPaint(true); }, 0); return h + '<p class="sub">' + L('A private chat between you and the admins.', 'شات خاص بينك وبين الأدمنز.') + '</p>' + threadHtml(me.id); }
     var us = profiles.filter(function (p) { return p.role !== 'admin'; });
-    if (!us.length) return h + EMPTY();
+    if (!us.length) return h + EMPTY('chat');
     us.sort(function (a, b) { var x = threadMsgs(a.id), y = threadMsgs(b.id), lx = x.length ? x[x.length - 1].created_at : '', ly = y.length ? y[y.length - 1].created_at : ''; return ly.localeCompare(lx) || (a.name || '').localeCompare(b.name || ''); });
     return h + '<p class="sub">' + L('One private chat per employee. Only you and the other admins see them.', 'شات خاص لكل موظف. إنت والأدمنز التانيين بس اللي بيشوفوه.') + '</p>' + us.map(function (p) {
       var ms = threadMsgs(p.id), l = ms[ms.length - 1], u = chatUnread(p.id);
@@ -796,21 +1152,37 @@ V.attend = function () {
     });
   }
   var MAXMB = 50, OKMIME = /^(image\/(jpeg|png|webp|gif|heic|heif)|video\/(mp4|quicktime|webm))$/;
+  /* The ceiling is not a fixed 50 MB: it is whatever is really left in the 1 GB free plan, keeping
+     20 MB of headroom so the database never lands on a full bucket. Anything bigger goes to Drive
+     and comes back as a link. */
+  function uploadCeil() {
+    if (!USAGE) return MAXMB;
+    var lim = (CFG.storageLimitMB || 1024) * 1048576, used = Number(USAGE.files_bytes || 0);
+    var free = Math.max(0, lim - used - 20 * 1048576);
+    return Math.max(1, Math.min(MAXMB, Math.floor(free / 1048576)));
+  }
+  function ceilLine() {
+    var c = uploadCeil(), left = USAGE ? Math.max(0, (CFG.storageLimitMB || 1024) - Math.round(Number(USAGE.files_bytes || 0) / 1048576)) : null;
+    return '<p class="sub" id="mceil" style="margin:-6px 0 10px">' + L('Biggest file you can upload right now: ' + c + ' MB' + (left !== null ? ' (' + left + ' MB left in the plan)' : '') + '. Anything bigger goes on Drive and comes back as a link.', 'أكبر ملف تقدر ترفعه دلوقتي: ' + c + ' ميجا' + (left !== null ? ' (فاضل ' + left + ' ميجا في الباقة)' : '') + '. أي حاجة أكبر ترفعها على درايف وتلزق اللينك.') + '</p>';
+  }
   function matForm(cid) {
     if (!isAdm()) return;
     var cs = D.clients.slice().sort(function (a, b) { return (a.name || '').localeCompare(b.name || ''); });
     if (!cs.length) { toast(L('Add a client first.', 'ضيف عميل الأول.')); return; }
     openSheet('<h2>' + L('Add material', 'ضيف ملف') + '</h2><label class="fld"><span>' + L('Client', 'العميل') + '</span><select id="mc">' + cs.map(function (c) { return '<option value="' + c.id + '"' + (c.id === cid ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="fld"><span>' + L('Upload a photo or video (up to 50 MB)', 'ارفع صورة أو فيديو (لحد 50 ميجا)') + '</span><input id="mf" type="file" accept="image/*,video/*"></label>' +
+      '<label class="fld"><span>' + L('Upload a photo or video', 'ارفع صورة أو فيديو') + '</span><input id="mf" type="file" accept="image/*,video/*"></label>' + ceilLine() +
       '<label class="fld"><span>' + L('Or paste a link (Drive, YouTube)', 'أو حط رابط (درايف، يوتيوب)') + '</span><input id="mu" dir="ltr" inputmode="url" placeholder="https://"></label>' +
       '<div class="two"><label class="fld"><span>' + L('Name', 'الاسم') + '</span><input id="mt" maxlength="120"></label><label class="fld" id="mkw"><span>' + L('Type', 'النوع') + '</span><select id="mk"><option value="photo">' + matKindLbl('photo') + '</option><option value="video">' + matKindLbl('video') + '</option><option value="link" selected>' + matKindLbl('link') + '</option></select></label></div>' +
       '<p class="sub" id="mmsg" style="min-height:1.2em"></p><button class="btn big" id="ok">' + T('save') + '</button>');
     matView = null;
+    meterLoad(true);
+    setTimeout(function () { var cl = $('#mceil'); if (cl && USAGE) cl.outerHTML = ceilLine(); }, 900);
     var touched = false; $('#mk').onchange = function () { touched = true; };
     $('#mu').oninput = function () { if (!touched) { var u = $('#mu').value.trim(); if (/^https?:\/\//i.test(u)) $('#mk').value = matGuess(u); } };
     $('#mf').onchange = function () {
       var fl = $('#mf').files[0]; if (!fl) return;
-      if (fl.size > MAXMB * 1048576) { $('#mmsg').textContent = L('This file is over 50 MB. Put it on Drive or YouTube and paste the link.', 'الملف أكبر من 50 ميجا. ارفعه على درايف أو يوتيوب وحط الرابط.'); $('#mf').value = ''; return; }
+      var cap = uploadCeil();
+      if (fl.size > cap * 1048576) { $('#mmsg').textContent = L('This file is bigger than the ' + cap + ' MB safe ceiling. Put it on Drive or YouTube and paste the link.', 'الملف أكبر من الحد الآمن (' + cap + ' ميجا). ارفعه على درايف أو يوتيوب وحط الرابط.'); $('#mf').value = ''; return; }
       if (!OKMIME.test(fl.type || '')) { $('#mmsg').textContent = L('Only photos (JPG, PNG, WebP, GIF, HEIC) and videos (MP4, MOV, WebM).', 'صور (JPG, PNG, WebP, GIF, HEIC) وفيديو (MP4, MOV, WebM) بس.'); $('#mf').value = ''; return; }
       $('#mmsg').textContent = ''; $('#mk').value = /^video\//.test(fl.type) ? 'video' : 'photo'; touched = true;
       if (!$('#mt').value) $('#mt').value = fl.name.replace(/\.[^.]+$/, '').slice(0, 120);
@@ -820,7 +1192,7 @@ V.attend = function () {
       if (!fl && !u) { $('#mmsg').textContent = L('Pick a file or paste a link.', 'اختار ملف أو حط رابط.'); return; }
       var row = { client_id: c, kind: k, title: '' }, path = null;
       if (fl) {
-        if (fl.size > MAXMB * 1048576 || !OKMIME.test(fl.type || '')) return;
+        if (fl.size > uploadCeil() * 1048576 || !OKMIME.test(fl.type || '')) return;
         var ext = (fl.name.match(/\.([A-Za-z0-9]{1,5})$/) || [, fl.type.split('/')[1] === 'quicktime' ? 'mov' : fl.type.split('/')[1]])[1].toLowerCase();
         path = c + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '' + Math.random().toString(16).slice(2)) + '.' + ext;
         row.path = path; row.mime = fl.type; row.bytes = fl.size; row.kind = /^video\//.test(fl.type) ? 'video' : 'photo'; row.title = (t || fl.name.replace(/\.[^.]+$/, '') || matKindLbl(row.kind)).slice(0, 120);
@@ -885,7 +1257,11 @@ V.attend = function () {
   V.salary = function () {
     var mine = (D.payroll || []).filter(function (r) { return r.user_id === me.id; }).sort(function (a, b) { return b.month.localeCompare(a.month); });
     var cur = mine[0], prev = mine.slice(1);
-    return '<h1>' + L('My salary', 'راتبي') + '</h1>' + (cur ? '<p class="sub">' + monthLabel(cur.month) + '</p><div class="kpi red" style="margin-bottom:12px"><b>' + money(netOf(cur)) + '</b><span>' + L('Net', 'الصافي') + '</span></div>' + payLines(cur) : '<p class="sub">' + L('No salary has been entered for you yet.', 'لسه ماتسجلش راتب ليك.') + '</p>') +
+    return '<h1>' + L('My salary', 'راتبي') + '</h1>' + (cur
+        ? '<p class="sub">' + monthLabel(cur.month) + '</p>' + (Number(cur.base) > 0
+          ? '<div class="kpi red" style="margin-bottom:12px"><b>' + money(netOf(cur)) + '</b><span>' + L('Net', 'الصافي') + '</span></div>'
+          : '<div class="card" style="margin-bottom:12px"><b>' + L('Not set yet', 'لسه متحدش') + '</b><p class="m" style="color:var(--ash);margin:6px 0 0">' + L('There is a row for ' + monthLabel(cur.month) + ' but the amount is not written yet. The admins fill it.', 'فيه سطر لشهر ' + monthLabel(cur.month) + ' بس المبلغ لسه متكتبش. الإدارة هي اللي بتكتبه.') + '</p></div>') + payLines(cur)
+        : '<div class="card"><b>' + L('No salary has been entered for you yet.', 'لسه ماتسجلش راتب ليك.') + '</b><p class="m" style="color:var(--ash);margin:6px 0 0">' + L('The admins add it, and it shows here the moment they do. Nothing is missing on your side.', 'الإدارة هي اللي بتضيفه، وبيبان هنا أول ما تضيفه. مفيش حاجة ناقصة من ناحيتك.') + '</p></div>') +
       (isAdm() ? '<button class="btn" data-act="payroll" style="margin:4px 0 14px">' + L('Payroll', 'الرواتب') + '</button>' : '') +
       (prev.length ? '<h2>' + L('Previous months', 'الشهور اللي فاتت') + '</h2>' + prev.map(function (r) { return '<div class="item" style="cursor:default"><div class="t">' + monthLabel(r.month) + ' · ' + money(netOf(r)) + '</div><div class="m"><span>' + L('Base', 'الأساسي') + ' ' + money(r.base) + '</span><span>+ ' + money(r.additions) + '</span><span>' + L('Deductions', 'خصم') + ' - ' + money(r.deductions) + '</span></div></div>'; }).join('') : '') +
       '<p class="m" style="color:var(--mut);margin-top:14px">' + L('Only you and the admins can see this.', 'انت والأدمن بس اللي بيشوفوا ده.') + '</p>';
@@ -912,7 +1288,7 @@ V.attend = function () {
     if (isMgr()) {
       h += '<div class="acts" style="margin:0 0 6px"><button class="btn" data-act="report">' + T('report') + '</button><button class="btn" data-act="log">' + T('log') + '</button><button class="btn" data-act="csv">' + L('Export CSV', 'تصدير CSV') + '</button></div>';
       if (me.role === 'admin') h += '<button class="item" data-act="teams">' + L('Teams', 'الفرق') + '</button>';
-      h += '<h2>' + T('team.h') + '</h2>' + profiles.map(function (p) {
+      h += '<h2>' + T('team.h') + ' · ' + L(teamPeople().length + ' people, without the admins', teamPeople().length + ' شخص، من غير الأدمن') + '</h2>' + teamPeople().map(function (p) {
         var sel = pill(p.role, T('role.' + p.role));
         return '<button class="item row" data-prof="' + p.id + '"><div><div class="t">' + esc(p.name || p.email) + '</div><small dir="ltr" style="color:var(--ash)">' + esc(p.email) + '</small>' + (teamKnown(p.team) ? '<small style="color:var(--ash);display:block">' + esc(teamLabel(p.team)) + '</small>' : '') + '</div>' + sel + '</button>'; }).join('');
     }
@@ -940,6 +1316,13 @@ V.attend = function () {
   function ptsTeam() { return profiles.filter(function (p) { return p.role !== 'admin' && !p.disabled_at; }); }
   function ptsName(id) { var p = profiles.filter(function (x) { return x.id === id; })[0]; return p ? (p.name || p.email) : '?'; }
   function ptsSigned(n) { n = Number(n || 0); return (n > 0 ? '+' : n < 0 ? '-' : '') + Math.abs(n); }
+  /* Arabic counts the way the team says them: one day, two days, then the plural */
+  function arDays(n) { n = Number(n) || 0; return n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 10 ? n + ' أيام' : n + ' يوم'; }
+  function arPts(n) { n = Number(n) || 0; return n === 1 ? 'نقطة' : n === 2 ? 'نقطتين' : n <= 10 ? n + ' نقاط' : n + ' نقطة'; }
+  function arPeople(n) { n = Number(n) || 0; return L(n === 1 ? '1 person' : n + ' people', n === 1 ? 'شخص واحد' : n === 2 ? 'شخصين' : n <= 10 ? n + ' أشخاص' : n + ' شخص'); }
+  function arMonths(n) { n = Number(n) || 0; return L(n === 1 ? '1 month' : n + ' months', n === 1 ? 'شهر واحد' : n === 2 ? 'شهرين' : n <= 10 ? n + ' شهور' : n + ' شهر'); }
+  /* Arabic reads a month range by name; digits with an arrow come out ambiguous in RTL */
+  function arRange(a1, b1) { return L(a1 + ' → ' + b1, 'من ' + monthLabel(a1) + ' لـ ' + monthLabel(b1)); }
   function ptsDay(ts) {
     if (!ts) return '';
     try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', day: '2-digit', month: '2-digit' }).format(new Date(ts)); }
@@ -956,15 +1339,30 @@ V.attend = function () {
   }
   function ptsReload() {
     var m = ptsMonth;
-    var jobs = [Store.points.me(m), Store.points.board(m), Store.points.ledger(me.id, m)];
-    if (isAdm()) jobs = jobs.concat([Store.points.summary(m), Store.list('point_rules'), Store.list('point_entries'), Store.points.settings()]);
+    /* v144: the floor is read for everyone, from the one row that owns it. It used to be read only
+       for an admin, and an employee's page showed whatever copy points_me carried in its own row. */
+    var jobs = [Store.points.me(m), Store.points.board(m), Store.points.ledger(me.id, m), Store.points.settings()];
+    if (isAdm()) jobs = jobs.concat([Store.points.summary(m), Store.list('point_rules'), Store.list('point_entries')]);
     return Promise.all(jobs).then(function (r) {
-      PTS.me = r[0]; PTS.board = r[1] || []; PTS.ledger = r[2] || [];
-      if (isAdm()) { PTS.summary = r[3] || []; PTS.rules = r[4] || []; PTS.entries = r[5] || []; PTS.settings = r[6] || null; }
+      PTS.me = r[0]; PTS.board = r[1] || []; PTS.ledger = r[2] || []; PTS.settings = r[3] || PTS.settings || null;
+      if (isAdm()) { PTS.summary = r[4] || []; PTS.rules = r[5] || []; PTS.entries = r[6] || []; }
       PTS.month = m; PTS.at = Date.now(); PTS.err = '';
       if (inPanel && ORDER[cur] === 'points') render(0);
       return true;
     });
+  }
+  /* the floor is a live setting, not a snapshot: read it again every time the page opens */
+  function ptsFloor() { return Math.max(0, Number((PTS.settings || {}).threshold) || 0); }
+  function ptsFloorFetch() {
+    if (!me) return;
+    var m = ptsMonth;
+    Store.points.settings().then(function (s) {
+      if (m !== ptsMonth) return;
+      var was = PTS.settings ? Number(PTS.settings.threshold) || 0 : null;
+      PTS.settings = s || null;
+      var now = ptsFloor();
+      if (was !== now && inPanel && ORDER[cur] === 'points') render(0);
+    }).catch(function () {});
   }
   function ptsFetch(force) {
     if (!me) return;
@@ -986,61 +1384,169 @@ V.attend = function () {
     return '<div class="plist">' + rows.map(function (r) {
       var who = (r.actor && r.actor !== ownerId) ? esc(ptsName(r.actor)) : '';
       var note = r.note ? esc(r.note) : '';
-      var sub = [note, who].filter(function (x) { return x; }).join(' · ');
-      return '<div class="prow"><span class="pdt">' + ptsDay(r.ts) + '</span><span class="pnm">' + esc(ptsEvName(r.ev)) + (sub ? '<small>' + sub + '</small>' : '') + '</span><b class="ppts' + (Number(r.pts) < 0 ? ' neg' : '') + '">' + ptsSigned(r.pts) + '</b></div>';
+      var dev = r.cat === 'development';
+      var title = (dev && r.ev === 'manual') ? L('Development record', 'سجل تطوير') : ptsEvName(r.ev);
+      var sub = [note, who, (dev && r.ev !== 'manual') ? L('development', 'تطوير') : ''].filter(function (x) { return x; }).join(' · ');
+      return '<div class="prow"><span class="pdt">' + ptsDay(r.ts) + '</span><span class="pnm">' + esc(title) + (sub ? '<small>' + sub + '</small>' : '') + '</span><b class="ppts' + (Number(r.pts) < 0 ? ' neg' : '') + '">' + ptsSigned(r.pts) + '</b></div>';
     }).join('') + '</div>';
+  }
+  /* equal points share a place and the next place skips; nobody on zero is ranked */
+  function ptsRanked(bd) {
+    var rows = (bd || []).slice().sort(function (a, b) { return (Number(b.pts) || 0) - (Number(a.pts) || 0); });
+    var out = [], prev = null, place = 0;
+    rows.forEach(function (r, i) {
+      var p = Number(r.pts) || 0;
+      if (prev === null || p !== prev) { place = i + 1; prev = p; }
+      out.push(Object.assign({}, r, { rk: p > 0 ? place : 0 }));
+    });
+    return out;
   }
   function ptsBoardHtml(bd) {
     if (!bd || !bd.length) return '<p class="sub">' + L('Nobody on the board yet.', 'لسه مفيش حد على اللوحة.') + '</p>';
-    return '<div class="plist">' + bd.map(function (r) {
+    return '<div class="plist">' + ptsRanked(bd).map(function (r) {
       var on = r.user_id === me.id;
       return '<div class="prow' + (on ? ' me' : '') + '"><span class="prk' + (r.rk <= 3 ? ' top' : '') + '">' + r.rk + '</span><span class="pnm">' + esc(ptsName(r.user_id)) + (on ? ' <i>' + L('you', 'انت') + '</i>' : '') + '</span><b class="ppts' + (Number(r.pts) < 0 ? ' neg' : '') + '">' + ptsSigned(r.pts) + '</b></div>';
     }).join('') + '</div>';
   }
+  /* the same table, split by group: each group shows its own total and its members, so the groups
+     compete like a challenge. Members with no group sit in their own row at the end. */
+  function ptsGroups(bd) {
+    var byId = {}, groups = [], none = { id: '', name: L('No group', 'من غير فريق'), leader: null, rows: [] };
+    (bd || []).forEach(function (r) { byId[r.user_id] = r; });
+    teamList().forEach(function (t) { groups.push({ id: t.id, name: t.name, leader: t.leader_id, rows: [] }); });
+    ptsTeam().forEach(function (p) {
+      var g = groups.filter(function (x) { return x.id === p.team; })[0] || none;
+      g.rows.push({ id: p.id, name: p.name || p.email, pts: (byId[p.id] || {}).pts || 0, spec: specName(p) });
+    });
+    function settle(g) { g.total = g.rows.reduce(function (a, r) { return a + Number(r.pts || 0); }, 0); g.rows.sort(function (a, b) { return b.pts - a.pts; }); }
+    var list = groups.filter(function (g) { return g.rows.length; });
+    list.forEach(settle);
+    list.sort(function (a, b) { return b.total - a.total; });
+    list.forEach(function (g, i) { g.place = i + 1; });
+    /* people with no team are not a team: they are settled and returned separately, never ranked */
+    if (none.rows.length) settle(none);
+    return { teams: list, loose: none.rows.length ? none : null };
+  }
+  function ptsGroupsHtml(bd) {
+    var got = ptsGroups(bd), list = got.teams, loose = got.loose;
+    /* with no teams at all the section still lists everyone under "no team"; say why that is */
+    var note = teamList().length ? '' : '<p class="sub">' + L('No teams yet. An admin creates them in Teams.', 'مفيش فرق لسه. الأدمن بيعملها من صفحة الفرق.') + '</p>';
+    if (!list.length && !loose) return note || '<p class="sub">' + L('No groups yet. An admin creates them in Teams.', 'مفيش فرق لسه. الأدمن بيعملها من الفرق.') + '</p>';
+    function card(g, i) {
+      var lead = g.leader ? (profiles.filter(function (p) { return p.id === g.leader; })[0] || null) : null;
+      var mine = g.rows.filter(function (r) { return r.id === me.id; })[0];
+      return '<div class="gcard' + (mine ? ' me' : '') + '"><div class="ghead">' + (i === null ? '' : '<span class="grk' + (i < 3 ? ' top' : '') + '">' + (i + 1) + '</span>') + '<b>' + esc(g.name) + '</b><span class="gtot pnum" dir="ltr">' + ptsSigned(g.total) + '</span></div>' +
+        '<small class="gsub">' + arPeople(g.rows.length) + (lead ? ' · ' + L('leader', 'الليدر') + ': ' + esc(lead.name || lead.email) : '') + '</small>' +
+        '<div class="plist">' + g.rows.map(function (r) {
+          return '<div class="prow' + (r.id === me.id ? ' me' : '') + '"><span class="pnm">' + esc(r.name) + (r.id === me.id ? ' <i>' + L('you', 'انت') + '</i>' : '') + (r.spec ? '<small>' + esc(r.spec) + '</small>' : '') + '</span><b class="ppts' + (Number(r.pts) < 0 ? ' neg' : '') + '">' + ptsSigned(r.pts) + '</b></div>';
+        }).join('') + '</div></div>';
+    }
+    return note + (list.length ? '<div class="glist">' + list.map(card).join('') + '</div>' : '') +
+      (loose ? '<div class="gsep">' + card(loose, null) + '</div>' : '');
+  }
+  /* a leader sees his own group: its members, its total, and where it stands */
+  function ptsMyGroup(bd) {
+    var t = teamList().filter(function (x) { return x.leader_id === me.id; })[0];
+    if (!t) return '';
+    var list = ptsGroups(bd).teams, g = list.filter(function (x) { return x.id === t.id; })[0];
+    if (!g) return '';
+    return '<div class="gcard me" style="margin:0 0 12px"><div class="ghead"><span class="grk top">' + g.place + '</span><b>' + esc(g.name) + '</b><span class="gtot pnum" dir="ltr">' + ptsSigned(g.total) + '</span></div>' +
+      '<small class="gsub">' + L('Your group · ' + g.place + ' of ' + list.length, 'فريقك · المركز ' + g.place + ' من ' + list.length) + '</small>' +
+      '<div class="plist">' + g.rows.map(function (r) {
+        return '<div class="prow' + (r.id === me.id ? ' me' : '') + '"><span class="pnm">' + esc(r.name) + (r.id === me.id ? ' <i>' + L('you', 'انت') + '</i>' : '') + (r.spec ? '<small>' + esc(r.spec) + '</small>' : '') + '</span><b class="ppts' + (Number(r.pts) < 0 ? ' neg' : '') + '">' + ptsSigned(r.pts) + '</b></div>';
+      }).join('') + '</div></div>';
+  }
+  /* execution against development, read from the ledger the person is already allowed to see */
+  function ptsSplit(rows) {
+    var ex = 0, dev = 0;
+    (rows || []).forEach(function (r) {
+      var v = Number(r.pts || 0);
+      if (r.cat === 'development' || r.ev === 'suggestion') dev += v; else ex += v;
+    });
+    return { ex: ex, dev: dev };
+  }
+  function ptsSplitHtml(rows) {
+    if (!rows || !rows.length) return '<p class="m" style="color:var(--mut);margin:0 0 14px">' + L('Nothing recorded this month yet.', 'لسه مفيش حاجة متسجلة الشهر ده.') + '</p>';
+    var sp = ptsSplit(rows);
+    return '<div class="two3"><div class="kpi"><b class="pnum">' + ptsSigned(sp.ex) + '</b><span>' + L('execution', 'تنفيذ') + '</span></div>' +
+      '<div class="kpi"><b class="pnum">' + ptsSigned(sp.dev) + '</b><span>' + L('development', 'تطوير') + '</span></div>' +
+      '<div class="kpi red"><b class="pnum">' + ptsSigned(sp.ex + sp.dev) + '</b><span>' + L('total', 'الإجمالي') + '</span></div></div>';
+  }
   V.points = function () {
     ptsFetch(false);
-    var h = '<h1>' + L('Points', 'النقاط') + '</h1><p class="sub">' + L('Every point comes from a rule the admins set. Attendance and tasks are judged against the grace period.', 'كل نقطة جاية من قاعدة الإدارة حاططها. الحضور والتاسكات بتتحاسب على السماح.') + '</p>' + ptsMonthNav();
+    ptsFloorFetch();
+    var h = '<h1>' + L('Points', 'النقاط') + '</h1><p class="sub">' + L('Every point comes from a rule the admins set. Attendance and tasks are judged against the grace period.', 'كل نقطة جاية من قاعدة حددتها الإدارة. الحضور والتاسكات بتتحسب على فترة السماح.') + '</p>' + ptsMonthNav();
     if (PTS.err) {
       var need = /could not find|does not exist|schema cache|404/i.test(PTS.err);
       return h + '<div class="card"><b>' + (need ? L('The database needs one step first', 'قاعدة البيانات محتاجة خطوة الأول') : L('Could not load the points', 'معرفتش أجيب النقاط')) + '</b><p class="m" style="color:var(--ash);margin:8px 0 0">' + (need ? L('This page needs the round20 SQL run once in Supabase. Until then it stays empty.', 'الصفحة دي محتاجة round20.sql يتشغل مرة واحدة في سوبابيز. لحد ساعتها هتفضل فاضية.') : esc(PTS.err)) + '</p><button class="btn" data-act="ptsretry" style="margin-top:12px">' + L('Try again', 'جرّب تاني') + '</button></div>';
     }
     var my = PTS.me;
     if (!my) return h + '<p class="sub">' + L('Loading…', 'بيحمّل…') + '</p>';
-    var bd = PTS.board || [];
+    /* admins are not in the ranking: they have no team and no points */
+    var bd = (PTS.board || []).filter(function (r) {
+      var p = profiles.filter(function (x) { return x.id === r.user_id; })[0];
+      return !p || p.role !== 'admin';
+    });
+    var ws = weekStar();
 
+    h += '<div class="kpi" style="margin:0 0 8px"><b style="font-size:22px">' + (ws ? esc(ptsName(ws.user_id)) + ' ' + OWLM : '-') + '</b><span>' + T('star.badge') + ' · ' + L('automatic', 'تلقائي') + (ws ? ' · ' + L(starScore(ws) + ' points this week', arPts(starScore(ws)) + ' الأسبوع ده') : '') + '</span></div>';
+    h += '<p class="m" style="color:var(--mut);margin:0 0 10px">' + L('The star is ranked on execution + development counted double, not on volume.', 'نجم الأسبوع بيتحسب على التنفيذ والتطوير، والتطوير بيتحسب مرتين. مش على كمية الشغل.') + '</p>';
+    h += '<p class="m" style="color:var(--mut);margin:0 0 16px">' + L('Points are motivation only: no money, no bonus, no deduction from a salary.', 'النقاط للتحفيز بس: مفيش فلوس، ولا مكافأة، ولا خصم من المرتب.') + '</p>';
+    h += ptsMyGroup(bd);
+    h += '<h2>' + L('Execution and development', 'تنفيذ وتطوير') + '</h2>' + ptsSplitHtml(PTS.ledger || []);
     if (isAdm()) {
       var top = bd.length ? bd[0] : null;
       h += '<div class="kpi red" style="margin:0 0 12px"><b class="pnum">' + (top ? ptsSigned(top.pts) : '-') + '</b><span>' + (top ? esc(ptsName(top.user_id)) + ' · ' + L('top of the month', 'أعلى نقاط الشهر') : L('nothing yet this month', 'لسه مفيش حاجة الشهر ده')) + '</span></div>';
 
-      var sum = PTS.summary || [];
+      /* one figure per person (the period net). Sort on that exact number, then label the period in each row. */
+      var sum = (PTS.summary || []).slice().sort(function (a, b) { return (Number(b.p_net) || 0) - (Number(a.p_net) || 0); });
       var first = sum[0] || null;
-      h += '<h2>' + L('Everyone, earned and deducted', 'كل واحد: كسب وخصم') + '</h2>';
-      h += '<p class="m" style="color:var(--mut);margin:-6px 0 10px">' + (first ? L('Last ' + first.months + ' months (' + first.first_month + ' → ' + first.last_month + ') · the floor is ' + first.threshold + ' points', 'آخر ' + first.months + ' شهور (' + first.first_month + ' → ' + first.last_month + ') · الحد الأدنى ' + first.threshold + ' نقطة') : '') + '</p>';
+      var winTxt = first ? L('last ' + first.months + ' months', 'آخر ' + first.months + ' شهور') : '';
+      var fl = ptsFloor();
+      h += '<h2>' + (first ? L('Ranking over the last ' + first.months + ' months (' + '<bdi dir="ltr">' + first.first_month + ' → ' + first.last_month + '</bdi>' + ')', 'ترتيب آخر ' + arMonths(first.months) + ' (' + arRange(first.first_month, first.last_month) + ')') : L('Everyone, earned and deducted', 'كل واحد: كسب وخصم')) + '</h2>';
+      h += '<p class="m" style="color:var(--mut);margin:-6px 0 10px">' + (first ? L('Each person\'s total over that whole period, highest first.', 'إجمالي نقاط كل واحد على المدة دي كلها، والأعلى الأول.') + (fl > 0 ? L(' The floor is ' + fl + ' points.', ' الحد الأدنى ' + fl + ' نقطة.') : L(' No floor is set.', ' مفيش حد أدنى متحدد.')) : '') + '</p>';
       h += sum.length ? '<div class="plist">' + sum.map(function (r) {
         var on = r.user_id === me.id;
-        return '<button class="prow p3' + (on ? ' me' : '') + '" data-ptuser="' + r.user_id + '"><span class="pnm">' + esc(ptsName(r.user_id)) + '<small>' + L('earned ', 'كسب ') + '+' + r.p_earned + ' · ' + L('deducted ', 'خصم ') + '-' + r.p_deducted + '</small></span><b class="ppts' + (r.p_net < 0 ? ' neg' : '') + '">' + ptsSigned(r.p_net) + '</b>' + (r.under_line ? pill('urgent', L('under the floor', 'تحت الحد')) : pill('done', L('above it', 'فوق الحد'))) + '</button>';
+        return '<button class="prow p3' + (on ? ' me' : '') + '" data-ptuser="' + r.user_id + '"><span class="pnm">' + esc(ptsName(r.user_id)) + '<small>' + winTxt + ' · ' + L('earned ', 'كسب ') + '<bdi dir="ltr">+' + r.p_earned + '</bdi> · ' + L('deducted ', 'خصم ') + '<bdi dir="ltr">-' + r.p_deducted + '</bdi></small></span><b class="ppts' + (r.p_net < 0 ? ' neg' : '') + '">' + ptsSigned(r.p_net) + '</b>' + (fl > 0 && (Number(r.p_net) || 0) < fl ? '<span class="pill urgent">' + esc(L('under the floor', 'تحت الحد')) + '</span>' : '') + '</button>';
       }).join('') + '</div>' : '<p class="sub">' + L('Nobody on the team yet.', 'لسه مفيش حد في الفريق.') + '</p>';
-      h += '<p class="m" style="color:var(--mut);margin:10px 0 0">' + L('Tap a person for the month, point by point.', 'دوس على أي حد تشوف شهره نقطة نقطة.') + '</p>';
+      h += '<p class="m" style="color:var(--mut);margin:10px 0 0">' + L('Tap a person for the month, point by point.', 'دوس على أي حد تشوف شهره نقطة بنقطة.') + '</p>';
 
       h += '<h2>' + L('Team ranking · ' + monthLabel(ptsMonth), 'ترتيب الفريق · ' + monthLabel(ptsMonth)) + '</h2>';
-      h += '<p class="m" style="color:var(--mut);margin:-6px 0 10px">' + L('The table above is the whole review period; this is this month on its own.', 'الجدول اللي فوق على مدة المراجعة كلها، وده الشهر ده لوحده.') + '</p>' + ptsBoardHtml(bd);
-      h += '<p class="m" style="color:var(--mut);margin:10px 0 0">' + L('The ranking is for everyone. Nobody sees anyone else\'s detail.', 'الترتيب بيشوفه الكل. تفاصيل نقاط حد تاني محدش بيشوفها.') + '</p>';
+      h += '<p class="m" style="color:var(--mut);margin:-6px 0 10px">' + L('The table above is the whole review period; this is this month on its own.', 'الجدول اللي فوق بيغطي مدة المراجعة كلها، وده الشهر ده لوحده.') + '</p>' + ptsBoardHtml(bd);
+      h += '<p class="m" style="color:var(--mut);margin:10px 0 0">' + L('The ranking is for everyone. Nobody sees anyone else\'s detail.', 'الترتيب بيشوفه الكل. إنما تفاصيل نقاط أي حد تاني، محدش بيشوفها غير صاحبها.') + '</p>';
+      h += '<h2>' + L('Groups · ' + monthLabel(ptsMonth), 'الفرق · ' + monthLabel(ptsMonth)) + '</h2>';
+      h += '<p class="m" style="color:var(--mut);margin:-6px 0 10px">' + L('Every group with its own total, so the groups compete. The leader of each group is set in Teams.', 'كل فريق وله إجمالي نقاطه، والفرق كلها بتتنافس. وليدر كل فريق بيتحدد من صفحة الفرق.') + '</p>' + ptsGroupsHtml(bd);
 
-      h += '<h2>' + L('Admin', 'الإدارة') + '</h2><div class="acts" style="margin:0 0 12px"><button class="btn" data-act="ptsrules">' + L('Rules and floor', 'القواعد والحد') + '</button><button class="btn" data-act="ptsmanual">' + L('Add or take points', 'زوّد أو اخصم') + '</button></div>';
+      var sth = ptsFloor();
+      h += '<h2>' + L('The floor', 'الحد الأدنى') + '</h2>' +
+        '<div class="card"><div class="row" style="margin:0 0 10px"><span class="pnm">' + L('Minimum points', 'الحد الأدنى من النقاط') + '<small>' + L('Your own number, not a fixed one. It starts at zero and you change it whenever you like.', 'رقمك إنت، مش رقم ثابت. بيبدأ من صفر وتغيّره وقت ما تحب.') + '</small></span></div>' +
+        '<div class="row" style="gap:10px;align-items:center"><input id="pfloor" type="number" inputmode="numeric" dir="ltr" min="0" max="100000" value="' + sth + '" style="flex:1 1 auto;min-width:0"><button class="btn" data-act="ptsfloor" style="width:auto;flex:0 0 auto">' + L('Save', 'احفظ') + '</button></div>' +
+        '<p class="err" id="pfloorerr"></p></div>';
+      h += '<h2>' + L('Admin', 'الإدارة') + '</h2><div class="acts" style="margin:0 0 12px"><button class="btn" data-act="ptsrules">' + L('Rules', 'القواعد') + '</button><button class="btn" data-act="ptsmanual">' + L('Add or take points', 'زوّد أو اخصم') + '</button><button class="btn ghost" data-act="star">' + L('Pin the star by hand', 'ثبّت نجم الأسبوع بيدك') + '</button></div>' + '<p class="m" style="color:var(--mut);margin:-4px 0 0">' + L('The star is automatic. Pinning by hand is only for a week you want to override.', 'نجم الأسبوع تلقائي. التثبيت اليدوي للأسبوع اللي تحب تغيّره بس.') + '</p>';
       return h;
     }
 
     h += '<div class="kpi red" style="margin:0 0 10px"><b class="pnum">' + ptsSigned(my.pts) + '</b><span>' + L('my points · ', 'نقاطي · ') + monthLabel(ptsMonth) + '</span></div>';
-    h += '<div class="two3"><div class="kpi"><b>' + (my.rk ? my.rk : '-') + '</b><span>' + (my.rk ? L('of ' + my.total + ' in the team', 'من ' + my.total + ' في الفريق') : L('no place', 'من غير ترتيب')) + '</span></div>' +
-      '<div class="kpi"><b class="pnum">+' + my.earned + '</b><span>' + L('earned this month', 'كسبت الشهر ده') + '</span></div>' +
-      '<div class="kpi"><b class="pnum">-' + my.deducted + '</b><span>' + L('deducted this month', 'اتخصم الشهر ده') + '</span></div></div>';
-    h += '<div class="kpi' + (my.under_line ? ' red' : '') + '" style="margin:0 0 6px"><b class="pnum">' + ptsSigned(my.p_net) + '</b><span>' + L('last ' + my.months + ' months (' + my.first_month + ' → ' + my.last_month + ')', 'آخر ' + my.months + ' شهور (' + my.first_month + ' → ' + my.last_month + ')') + '</span></div>';
-    h += '<p class="m" style="color:var(--mut);margin:0 0 16px">' + (my.under_line
-      ? L('You are under the floor of ' + my.threshold + ' points. The admins see it too.', 'انت تحت الحد الأدنى (' + my.threshold + ' نقطة). الإدارة شايفاها.')
-      : L('You are above the floor of ' + my.threshold + ' points.', 'انت فوق الحد الأدنى (' + my.threshold + ' نقطة).')) + '</p>';
+    if (isMgr()) h += '<div class="acts" style="margin:0 0 14px"><button class="btn" data-act="ptsmanual">' + L('Record development', 'سجّل تطوير') + '</button></div>';
+    var myRow = ptsRanked(bd).filter(function (r) { return r.user_id === me.id; })[0];
+    var myRk = myRow ? myRow.rk : (my.rk || 0);
+    h += '<div class="two3"><div class="kpi"><b>' + (myRk ? myRk : '-') + '</b><span>' + L('your place', 'ترتيبك') + '</span></div>' +
+      '<div class="kpi"><b class="pnum">' + ptsSigned(Number(my.earned) || 0) + '</b><span>' + L('earned', 'كسبت') + '</span></div>' +
+      '<div class="kpi"><b class="pnum">' + (Number(my.deducted) ? '\u2212' + Math.abs(Number(my.deducted)) : '0') + '</b><span>' + L('deducted', 'اتخصم') + '</span></div></div>' +
+      '<p class="m" style="color:var(--mut);margin:-4px 0 12px">' + (myRk
+        ? L('Place ' + myRk + ' of ' + teamPeople().length + ' in the team · ' + monthLabel(ptsMonth) + ' only.', 'الترتيب ' + myRk + ' من ' + teamPeople().length + ' في الفريق · ' + monthLabel(ptsMonth) + ' بس.')
+        : L('Not ranked this month: points come from tasks and attendance, and there are none yet.', 'مش متصنّف الشهر ده: النقاط بتيجي من الـ Tasks والحضور، ولسه مفيش.')) + '</p>';
+    var fl2 = ptsFloor(), under = fl2 > 0 && (Number(my.p_net) || 0) < fl2;
+    h += '<div class="kpi' + (under ? ' red' : '') + '" style="margin:0 0 6px"><b class="pnum">' + ptsSigned(my.p_net) + '</b><span>' + L('last ' + my.months + ' months (' + my.first_month + ' → ' + my.last_month + ')', 'آخر ' + my.months + ' شهور (' + my.first_month + ' → ' + my.last_month + ')') + '</span></div>';
+    h += '<p class="m" style="color:var(--mut);margin:0 0 16px">' + (fl2 > 0
+      ? (under
+        ? L('You are under the floor of ' + fl2 + ' points. The admins see it too.', 'إنت تحت الحد الأدنى (' + fl2 + ' نقطة). الإدارة شايفاها.')
+        : L('You are above the floor of ' + fl2 + ' points.', 'إنت فوق الحد الأدنى (' + fl2 + ' نقطة).'))
+      : L('No floor is set right now. The admins set it whenever they like.', 'مفيش حد أدنى متحدد دلوقتي. الإدارة بتحدده وقت ما تحب.')) + '</p>';
 
     h += '<h2>' + L('Team ranking · ' + monthLabel(ptsMonth), 'ترتيب الفريق · ' + monthLabel(ptsMonth)) + '</h2>';
     h += '<p class="m" style="color:var(--mut);margin:-6px 0 10px">' + L('This month on its own; the card above is the whole review period.', 'ده الشهر ده لوحده، والكارت اللي فوق على مدة المراجعة كلها.') + '</p>' + ptsBoardHtml(bd);
+    h += '<h2>' + L('Groups · ' + monthLabel(ptsMonth), 'الفرق · ' + monthLabel(ptsMonth)) + '</h2>' + ptsGroupsHtml(bd);
     h += '<h2>' + L('Where my points came from', 'نقاطي جت من إيه') + '</h2>' + ptsLedgerHtml(PTS.ledger || [], me.id);
     return h;
   };
@@ -1052,22 +1558,21 @@ V.attend = function () {
       '<div class="two3" style="margin:6px 0 4px"><div class="kpi"><b class="pnum">+' + r.p_earned + '</b><span>' + L('earned', 'كسب') + '</span></div>' +
       '<div class="kpi"><b class="pnum">-' + r.p_deducted + '</b><span>' + L('deducted', 'خصم') + '</span></div>' +
       '<div class="kpi' + (r.p_net < 0 ? ' red' : '') + '"><b class="pnum">' + ptsSigned(r.p_net) + '</b><span>' + L('net', 'الصافي') + '</span></div></div>' +
-      '<p class="sub">' + L('Over ' + r.months + ' months (' + r.first_month + ' → ' + r.last_month + '). The floor is ' + r.threshold + ' points.', 'على ' + r.months + ' شهور (' + r.first_month + ' → ' + r.last_month + '). الحد الأدنى ' + r.threshold + ' نقطة.') + '</p>';
+      '<p class="sub">' + L('Over ' + r.months + ' months (' + '<bdi dir="ltr">' + r.first_month + ' → ' + r.last_month + '</bdi>' + ').', 'على مدى ' + arMonths(r.months) + ' (' + arRange(r.first_month, r.last_month) + ').') + ' ' + (Number(r.threshold) > 0 ? L('The floor is ' + r.threshold + ' points.', 'الحد الأدنى ' + r.threshold + ' نقطة.') : L('No floor is set.', 'مفيش حد أدنى متحدد.')) + '</p>';
     openSheet(head + '<p class="sub">' + L('Loading…', 'بيحمّل…') + '</p>');
     Store.points.ledger(id, ptsMonth).then(function (rows) {
-      openSheet(head + '<h2>' + monthLabel(ptsMonth) + '</h2>' + ptsLedgerHtml(rows, id));
+      openSheet(head + '<h2>' + L('Execution and development · ' + monthLabel(ptsMonth), 'تنفيذ وتطوير · ' + monthLabel(ptsMonth)) + '</h2>' + ptsSplitHtml(rows) + '<h2>' + monthLabel(ptsMonth) + '</h2>' + ptsLedgerHtml(rows, id));
     }).catch(function (e) { openSheet(head + '<p class="sub">' + esc(String((e && e.message) || e)) + '</p>'); });
   }
   function ptsRulesSheet() {
     if (!isAdm()) return;
-    var st = PTS.settings || { att_grace_minutes: 15, task_grace_hours: 24, threshold: 1000, review_months: 2 };
+    var st = PTS.settings || { att_grace_minutes: 15, task_grace_hours: 24, threshold: 0, review_months: 2 };
     var rules = (PTS.rules || []).slice().sort(function (a, b) { return PTS_EV.indexOf(a.event) - PTS_EV.indexOf(b.event); });
-    openSheet('<h2>' + L('Rules and floor', 'القواعد والحد') + '</h2>' +
+    openSheet('<h2>' + L('Rules', 'القواعد') + '</h2>' +
       '<p class="sub">' + L('The grace periods decide when "late" becomes a deduction. The floor is the number you review people against.', 'السماح هو اللي بيحدد امتى التأخير يبقى خصم. والحد هو الرقم اللي بتراجع بيه على الناس.') + '</p>' +
       '<div class="two"><label class="fld"><span>' + L('Attendance grace (minutes)', 'سماح الحضور (دقايق)') + '</span><input id="psga" type="number" inputmode="numeric" dir="ltr" min="0" max="240" value="' + Number(st.att_grace_minutes) + '"></label>' +
       '<label class="fld"><span>' + L('Task grace (hours)', 'سماح الـ Task (ساعات)') + '</span><input id="psgt" type="number" inputmode="numeric" dir="ltr" min="0" max="720" value="' + Number(st.task_grace_hours) + '"></label></div>' +
-      '<div class="two"><label class="fld"><span>' + L('Floor (points)', 'الحد الأدنى (نقطة)') + '</span><input id="psth" type="number" inputmode="numeric" dir="ltr" min="0" max="100000" value="' + Number(st.threshold) + '"></label>' +
-      '<label class="fld"><span>' + L('Review period (months)', 'مدة المراجعة (شهور)') + '</span><input id="psrm" type="number" inputmode="numeric" dir="ltr" min="1" max="12" value="' + Number(st.review_months) + '"></label></div>' +
+      '<label class="fld"><span>' + L('Review period (months)', 'مدة المراجعة (شهور)') + '</span><input id="psrm" type="number" inputmode="numeric" dir="ltr" min="1" max="12" value="' + Number(st.review_months) + '"></label>' +
       '<p class="err" id="ferr"></p><button class="btn" id="pssave" style="display:block;width:100%;margin-bottom:20px">' + L('Save the settings', 'احفظ الإعدادات') + '</button>' +
       '<h2>' + L('The rules', 'القواعد') + '</h2><p class="sub">' + L('Every active rule counts once each time its event happens. Two rules on the same event add up.', 'كل قاعدة مفعّلة بتتحسب مرة كل ما الحدث يحصل. قاعدتين على نفس الحدث بيتجمعوا.') + '</p>' +
       '<p class="sub" style="margin:-6px 0 12px">' + L('A task is worth the value written on the task itself: the full value on time, nothing inside the grace, the value taken back past it.', 'الـ Task بياخد القيمة المكتوبة عليه: القيمة كاملة في الميعاد، صفر في حدود السماح، والقيمة بتتخصم بعد السماح.') + '</p>' +
@@ -1079,12 +1584,11 @@ V.attend = function () {
       }).join('') : '<p class="sub">' + L('No rules yet.', 'مفيش قواعد لسه.') + '</p>') +
       '<button class="btn big" data-ptrule="new">' + L('New rule', 'قاعدة جديدة') + '</button>');
     $('#pssave').onclick = async function () {
-      var ga = parseInt(f('#psga'), 10), gt = parseInt(f('#psgt'), 10), th = parseInt(f('#psth'), 10), rm = parseInt(f('#psrm'), 10);
+      var ga = parseInt(f('#psga'), 10), gt = parseInt(f('#psgt'), 10), rm = parseInt(f('#psrm'), 10);
       if (isNaN(ga) || ga < 0 || ga > 240) { $('#ferr').textContent = L('Attendance grace goes from 0 to 240 minutes.', 'سماح الحضور من 0 لـ 240 دقيقة.'); return; }
       if (isNaN(gt) || gt < 0 || gt > 720) { $('#ferr').textContent = L('Task grace goes from 0 to 720 hours.', 'سماح الـ Task من 0 لـ 720 ساعة.'); return; }
-      if (isNaN(th) || th < 0) { $('#ferr').textContent = L('Write the floor in points.', 'اكتب الحد الأدنى بالنقاط.'); return; }
       if (isNaN(rm) || rm < 1 || rm > 12) { $('#ferr').textContent = L('The review period is 1 to 12 months.', 'مدة المراجعة من شهر لـ 12 شهر.'); return; }
-      var ok = await ptsAct(function () { return Store.points.saveSettings({ att_grace_minutes: ga, task_grace_hours: gt, threshold: th, review_months: rm }); }, 'saved');
+      var ok = await ptsAct(function () { return Store.points.saveSettings({ att_grace_minutes: ga, task_grace_hours: gt, review_months: rm }); }, 'saved');
       if (ok) ptsRulesSheet();
     };
   }
@@ -1116,34 +1620,49 @@ V.attend = function () {
     $('#ok').onclick = async function () { var ok = await ptsAct(function () { return Store.remove('point_rules', id); }, 'saved'); if (ok) ptsRulesSheet(); };
   }
   function ptsManualSheet() {
-    if (!isAdm()) return;
-    var team = ptsTeam();
+    if (!isAdm() && !isMgr()) return;
+    var adm = isAdm();
+    var team = ptsTeam().filter(function (p) { return adm || p.id !== me.id; });
     if (!team.length) { toast(L('No one on the team yet.', 'مفيش حد في الفريق لسه.')); return; }
-    openSheet('<h2>' + L('Add or take points', 'زوّد أو اخصم') + '</h2><p class="sub">' + L('You are the one who sees what happens day to day. The reason is required and stays in that person\'s history.', 'انت اللي شايف اللي بيحصل يوم بيوم. السبب إلزامي وبيفضل في سجل الشخص.') + '</p>' +
+    var devVal = ptsRuleValue('suggestion', 10);
+    openSheet('<h2>' + (adm ? L('Add or take points', 'زوّد أو اخصم') : L('Record development', 'سجّل تطوير')) + '</h2>' +
+      '<p class="sub">' + (adm ? L('You are the one who sees what happens day to day. The reason is required and stays in that person\'s history.', 'انت اللي شايف اللي بيحصل يوم بيوم. السبب إلزامي وبيفضل في سجل الشخص.')
+        : L('Development only, and it only ever adds: learning a skill, a new responsibility, a clear quality improvement, or teaching someone else.', 'تطوير بس، وبيزوّد بس: اتعلم مهارة، مسؤولية جديدة، تحسين واضح في الجودة، أو درّب حد تاني.')) + '</p>' +
       '<label class="fld"><span>' + L('Who', 'مين') + '</span><select id="pmu">' + team.map(function (p) { return '<option value="' + p.id + '">' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>' +
-      '<label class="fld"><span>' + L('Type', 'النوع') + '</span><select id="pmk"><option value="manual">' + L('Manual adjustment', 'تعديل يدوي') + '</option><option value="suggestion">' + L('Accepted suggestion', 'اقتراح مفيد اتقبل') + '</option></select></label>' +
+      (adm ? '<label class="fld"><span>' + L('Category', 'التصنيف') + '</span><select id="pmc"><option value="execution">' + L('Execution', 'تنفيذ') + '</option><option value="development">' + L('Development', 'تطوير') + '</option></select></label>' : '') +
+      '<p class="sub" style="margin:-6px 0 12px">' + L('Development: learning a skill, a new responsibility, a clear quality improvement, or teaching someone else. It counts double in the star of the week.', 'تطوير: اتعلم مهارة، مسؤولية جديدة، تحسين واضح في الجودة، أو درّب حد تاني. بيتحسب مرتين في نجم الأسبوع.') + '</p>' +
       '<label class="fld"><span>' + L('Points', 'النقاط') + '</span><input id="pmp" type="number" inputmode="numeric" dir="ltr" placeholder="10 / -5"></label>' +
-      '<label class="fld"><span id="pmrl">' + L('Reason (required)', 'السبب (إلزامي)') + '</span><textarea id="pmr" maxlength="300" placeholder="' + L('What it was for', 'اتحسبت على إيه') + '"></textarea></label>' +
+      '<label class="fld"><span>' + L('Reason (required)', 'السبب (إلزامي)') + '</span><textarea id="pmr" maxlength="300" placeholder="' + L('What it was for', 'اتحسبت على إيه') + '"></textarea></label>' +
       '<p class="sub" style="margin:-6px 0 12px">' + L('It counts in ', 'بتتحسب في ') + monthLabel(ptsMonth) + '</p>' +
       '<p class="err" id="ferr"></p><button class="btn big" id="ok">' + T('save') + '</button>');
-    var sugVal = ptsRuleValue('suggestion', 10);
-    $('#pmk').onchange = function () {
-      var sug = f('#pmk') === 'suggestion', inp = $('#pmp');
-      if (sug) { inp.value = sugVal; inp.disabled = true; $('#pmrl').textContent = L('What the suggestion was', 'الاقتراح كان إيه'); }
-      else { inp.disabled = false; if (String(inp.value) === String(sugVal)) inp.value = ''; $('#pmrl').textContent = L('Reason (required)', 'السبب (إلزامي)'); }
-    };
     $('#ok').onclick = async function () {
-      var u = f('#pmu'), kd = f('#pmk'), pv = parseInt(f('#pmp'), 10), rs = f('#pmr').replace(/\s+/g, ' ').trim();
+      var u = f('#pmu'), cat = adm ? f('#pmc') : 'development', pv = parseInt(f('#pmp'), 10), rs = f('#pmr').replace(/\s+/g, ' ').trim();
       if (isNaN(pv) || pv === 0) { $('#ferr').textContent = L('Write a number of points, up or down.', 'اكتب عدد النقاط، زيادة أو خصم.'); return; }
+      if (cat === 'development' && pv < 0) { $('#ferr').textContent = L('Development only adds. A deduction is an execution note.', 'التطوير بيزوّد بس. الخصم بيتسجل على التنفيذ.'); return; }
+      if (!adm && !(pv > 0)) { $('#ferr').textContent = L('Development only adds.', 'التطوير بيزوّد بس.'); return; }
       if (pv < -1000 || pv > 1000) { $('#ferr').textContent = L('That is too many points at once.', 'النقاط كتير أوي مرة واحدة.'); return; }
       if (rs.length < 2) { $('#ferr').textContent = L('The reason is required.', 'السبب إلزامي.'); return; }
-      var ok = await ptsAct(function () { return Store.insert('point_entries', { user_id: u, points: pv, kind: kd, reason: rs.slice(0, 300), month: ptsMonth }); }, 'saved');
+      var ok = await ptsAct(function () { return Store.insert('point_entries', { user_id: u, points: pv, kind: 'manual', category: cat, reason: rs.slice(0, 300), month: ptsMonth }); }, 'saved');
       if (ok) closeSheet();
     };
   }
 
   /* ---------- render + transitions ---------- */
   var inPanel = false, QUICK = { expenses: 1, assets: 1, tasks: 1, leaves: 1, clients: 1, resign: 1, materials: 1 };
+  /* the board's remaining cards land after the first paint, so nothing above the fold waits on them */
+  function fillBoard(p) {
+    var g = p.querySelector('#boardgrid'); if (!g) return;
+    var rows = V.lastBoard || [], i = g.children.length;
+    var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 16); };
+    var chunk = function () {
+      if (!g.isConnected || i >= rows.length) return;
+      var end = Math.min(i + 12, rows.length), html = '';
+      for (; i < end; i++) html += taskCard(rows[i]);
+      g.insertAdjacentHTML('beforeend', html);
+      if (i < rows.length) idle(chunk, { timeout: 400 });
+    };
+    idle(chunk, { timeout: 400 });
+  }
   function render(dir) {
     if (!inPanel) return;
     if (ORDER[cur] === 'staff' && !isAdm()) cur = 0;
@@ -1152,7 +1671,10 @@ V.attend = function () {
     var keep = old && old.dataset.id === id ? old.scrollTop : 0; p.dataset.id = id; p.dataset.n = ('0') + (I18N.lang === 'ar' ? AD[cur + 1] : (cur + 1));
     [].slice.call(stage.querySelectorAll('.panel')).forEach(function (x) { if (x !== old) x.remove(); });
     stage.appendChild(p); p.scrollTop = keep;
-    $('#addb').hidden = !QUICK[id] || (id === 'tasks' || id === 'clients' ? !isMgr() : (id === 'materials' && !isAdm())); bell(); searchFab();
+    $('#addb').hidden = !QUICK[id] || (id === 'tasks' || id === 'clients' ? !isMgr() : (id === 'materials' && !isAdm()));
+    /* v145: the round + never said what it adds. Same size, same place, a name in both languages. */
+    var ab = $('#addb'); if (ab) { var albl = L('Add', 'إضافة') + ' · ' + T(id); ab.setAttribute('aria-label', albl); ab.setAttribute('title', albl); }
+    bell(); searchFab();
     if (old) {
       if (dir && dir !== 'open' && old.animate) {
         /* page turn: short and snappy, small travel. New page comes from its own side (right = forward, left = back), old one steps back. Transforms and opacity only. */
@@ -1164,6 +1686,7 @@ V.attend = function () {
         a2.onfinish = function () { p.style.zIndex = ''; old.remove(); };
       } else old.remove();
     } else if (dir === 'open' && p.animate) p.animate([{ transform: 'scale(.94)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 380, easing: 'cubic-bezier(.2,.9,.3,1)' });
+    fillBoard(p);
     try { document.dispatchEvent(new CustomEvent('crm:render')); } catch (e) {}
     try { if (window.ShadowsInboxAutoMount) window.ShadowsInboxAutoMount(); } catch (e) {}
   }
@@ -1180,20 +1703,23 @@ V.attend = function () {
     });
   }
   /* decode the pin and owl art once, up front, so the first page turn never waits on an image */
-  ['assets/pin.webp', 'assets/owl-head.webp', 'assets/grain.png'].forEach(function (u) { var im = new Image(); im.decoding = 'async'; im.src = u; if (im.decode) im.decode().catch(function () {}); });
+  ['assets/pin.webp'].forEach(function (u) { var im = new Image(); im.decoding = 'async'; im.src = u; if (im.decode) im.decode().catch(function () {}); });
   function openPanel(anim) { inPanel = true; document.body.classList.add('inpanel'); render(anim || 'open'); }
   function showHub() { cur = 0; inPanel = true; document.body.classList.add('inpanel'); render('open'); dset(DI(0)); }
   
   function goto(i, dir) {
+    if (!me) { $('#auth').hidden = false; toast(L('Sign in first to open the pages.', 'لازم تدخل الأول عشان تفتح الصفحات.')); return; }
     if (!inPanel) { cur = i; openPanel('open'); dset(DI(i)); return; }
     if (i === cur) return; var d = dir || (DI(i) > DI(cur) ? 1 : -1); cur = i; render(d); dset(DI(i));
   }
   /* v133: the desktop rail in js/desktop.js drives the same pages as the lens wheel */
   window.CRM_DESKTOP_API = {
     order: function () { return ORDER.slice(); },
+    signed: function () { return !!me; },
     cur: function () { return cur; },
     label: function (id) { try { return T(id); } catch (e) { return id; } },
-    go: function (i) { goto(i); }
+    go: function (i) { goto(i); },
+    sections: function () { try { return sectionsFor(); } catch (e) { return null; } }
   };
 
   /* ---------- intro: poster owl, tap to move in until the eye becomes the lens ---------- */
@@ -1226,8 +1752,37 @@ V.attend = function () {
   window.addEventListener('resize', function () { if (!inPanel && me) owlXf(intro.step, false); });
 
   /* menu */
+  /* v145: what is waiting on this person, per screen. The bell has carried a count for a while; the
+     navigation now carries the same number on the item it belongs to. */
+  function navBadge(id) {
+    if (!me) return 0;
+    var mine = function (r) { return r.status === 'pending' && (isMgr() || r.user_id === me.id); };
+    if (id === 'leaves') return D.leaves.filter(mine).length;
+    if (id === 'expenses') return D.expenses.filter(mine).length;
+    if (id === 'resign') return D.resignations.filter(mine).length;
+    return 0;
+  }
+  function navBadgeHtml(id) { var n = navBadge(id); return n ? '<span class="cdot" aria-label="' + n + '">' + (n > 9 ? '9+' : n) + '</span>' : ''; }
+  /* v148: the fourteen items read as five groups instead of one flat list. Every item stays, and
+     inside a group the order is the order they already had. The rail reads the same definition. */
+  var SECTIONS = [
+    { key: ['Work', 'الشغل'], items: ['home', 'tasks', 'attend', 'leaves'] },
+    { key: ['Clients', 'العملاء'], items: ['clients', 'materials'] },
+    { key: ['Messages', 'الرسايل'], items: ['inbox', 'chat'] },
+    { key: ['Money', 'الفلوس'], items: ['expenses', 'salary', 'points'] },
+    { key: ['Account', 'حسابي'], items: ['assets', 'resign', 'me'] }
+  ];
+  function sectionsFor() {
+    return SECTIONS.map(function (sec) {
+      return { label: L(sec.key[0], sec.key[1]), items: sec.items.filter(function (id) { return ORDER.indexOf(id) > -1; }).map(function (id) { return { i: ORDER.indexOf(id), id: id, label: T(id) }; }) };
+    }).filter(function (sec) { return sec.items.length; });
+  }
   function buildMenu() {
-    $('#menulist').innerHTML = ORDER.map(function (id, i) { return '<button class="menuitem' + (inPanel && cur === i ? ' on' : '') + '" data-mi="' + i + '"><span class="mn">0' + (i + 1) + '</span><span class="mi">' + T(id) + '</span></button>'; }).join('');
+    $('#menulist').innerHTML = sectionsFor().map(function (sec) {
+      return '<div class="msec" role="presentation">' + esc(sec.label) + '</div>' + sec.items.map(function (it) {
+        return '<button class="menuitem' + (inPanel && cur === it.i ? ' on' : '') + '" data-mi="' + it.i + '"><span class="mn">0' + (it.i + 1) + '</span><span class="mi">' + esc(it.label) + navBadgeHtml(it.id) + '</span></button>';
+      }).join('');
+    }).join('');
     $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout');
   }
   function openMenu() { buildMenu(); $('#menu').classList.add('on'); $('#menubg').classList.add('on'); }
@@ -1280,10 +1835,12 @@ V.attend = function () {
     var tl = teamList();
     var who = mgr ? '<label class="fld"><span>' + T('f.assignee') + '</span><select id="fw">' +
       '<option value="*"' + (t && t.team && !t.team_id ? ' selected' : '') + '>' + T('whole') + '</option>' +
-      (tl.length ? '<optgroup label="' + L('A team', 'فريق معيّن') + '">' + tl.map(function (x) { return '<option value="t:' + x.id + '"' + (t && t.team_id === x.id ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</optgroup>' : '') +
+      (tl.length ? '<optgroup label="' + L('A team', 'فريق معيّن') + '">' + tl.map(function (x) { return '<option value="t:' + x.id + '"' + (t && t.team_id === x.id && !t.via_leader ? ' selected' : '') + '>' + esc(x.name) + '</option>'; }).join('') + '</optgroup>' : '') +
+      (tl.filter(function (x) { return x.leader_id; }).length ? '<optgroup label="' + L('Through the group leader', 'عن طريق ليدر الفريق') + '">' + tl.filter(function (x) { return x.leader_id; }).map(function (x) { var ld = teamLeader(x.id); return '<option value="l:' + x.id + '"' + (t && t.team_id === x.id && t.via_leader ? ' selected' : '') + '>' + esc(x.name) + ' · ' + esc(ld ? (ld.name || ld.email) : '') + '</option>'; }).join('') + '</optgroup>' : '') +
       '<optgroup label="' + L('One person', 'شخص واحد') + '">' + profiles.map(function (p) { return '<option value="' + p.id + '"' + ((t ? t.assigned_to : (uid0 || me.id)) === p.id ? ' selected' : '') + '>' + esc(p.name || p.email) + '</option>'; }).join('') + '</optgroup>' +
       '</select></label>' : '';
-    openSheet('<h2>' + T(t ? 'edit' : 'new.task') + '</h2><label class="fld"><span>' + T('f.title') + '</span><input id="ft" value="' + esc(t ? t.title : '') + '"></label>' + who + clSel + '<div class="two"><label class="fld"><span>' + T('f.prio') + '</span><select id="fp">' + options(['low', 'normal', 'high', 'urgent'], 'pr.', t ? t.priority : 'normal') + '</select></label>' +
+    var wtSel = SQL22 ? '<label class="fld"><span>' + L('Work type (it brings its delivery checklist)', 'نوع الشغل (وبيجيب خطوات التسليم بتاعته)') + '</span><select id="fwt"><option value="">' + L('None', 'بدون') + '</option>' + Object.keys(WORK).map(function (w) { return '<option value="' + w + '"' + (t && t.work_type === w ? ' selected' : '') + '>' + workLabel(w) + '</option>'; }).join('') + '</select></label>' : '';
+    openSheet('<h2>' + T(t ? 'edit' : 'new.task') + '</h2><label class="fld"><span>' + T('f.title') + '</span><input id="ft" value="' + esc(t ? t.title : '') + '"></label>' + who + clSel + wtSel + '<div class="two"><label class="fld"><span>' + T('f.prio') + '</span><select id="fp">' + options(['low', 'normal', 'high', 'urgent'], 'pr.', t ? t.priority : 'normal') + '</select></label>' +
       (PTS_COLS ? '<label class="fld"><span>' + L('Worth (points)', 'قيمة الـ Task (نقاط)') + '</span><input id="fpts" type="number" min="1" max="100" dir="ltr" inputmode="numeric" value="' + (t && t.points_value != null ? Number(t.points_value) : 5) + '"></label>' : '<label class="fld"><span>' + T('f.due') + '</span><input id="fdu" type="date" dir="ltr" value="' + esc(t && t.due_date ? t.due_date : '') + '"></label>') + '</div>' +
       ((PTS_COLS || SQL17) ? '<label class="fld"><span>' + L('How long it gets (the deadline counts from now)', 'المدة (الديدلاين بيتحسب من دلوقتي)') + '</span><div class="row" style="gap:8px"><input id="fduv" type="number" min="0" step="0.5" dir="ltr" inputmode="decimal" style="flex:1" placeholder="' + L('any number', 'أي رقم') + '" value="' + (t && t.estimate_value != null ? Number(t.estimate_value) : '') + '"><select id="fduu" style="flex:0 0 110px"><option value="days"' + (t && t.estimate_unit === 'hours' ? '' : ' selected') + '>' + L('Days', 'أيام') + '</option><option value="hours"' + (t && t.estimate_unit === 'hours' ? ' selected' : '') + '>' + L('Hours', 'ساعات') + '</option></select></div><div class="chips" id="fdays" style="margin-top:8px">' + [['1', L('Tomorrow', 'بكرة')], ['3', L('3 days', '٣ أيام')], ['7', L('A week', 'أسبوع')], ['14', L('Two weeks', 'أسبوعين')]].map(function (d) { return '<button type="button" data-day="' + d[0] + '">' + d[1] + '</button>'; }).join('') + '</div></label>' : '') + '<label class="fld"><span>' + T('f.desc') + '</span><textarea id="fd">' + esc(t ? (t.description || '') : '') + '</textarea></label>' + '<label class="fld"><span>' + L('Drive link', 'لينك الدرايف') + '</span><input id="fdr" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://drive.google.com/..." value="' + esc(t && t.drive_link ? t.drive_link : '') + '"></label>' + (t ? '' : voiceBox('vb1')) + '<button class="btn big" id="ok">' + T(t ? 'save' : 'send') + '</button>');
     if (!t) bindVoice('vb1', function (r) { pv = r; });
@@ -1296,10 +1853,17 @@ V.attend = function () {
     $('#ok').onclick = async function () {
       if (!f('#ft').trim()) return $('#ft').focus();
       var fwv = mgr ? f('#fw') : me.id;
-      var allTeam = fwv === '*', oneTeam = fwv.indexOf('t:') === 0;
-      var team = allTeam || oneTeam;
+      var allTeam = fwv === '*', oneTeam = fwv.indexOf('t:') === 0, viaL = fwv.indexOf('l:') === 0;
+      var tid = (oneTeam || viaL) ? fwv.slice(2) : null, lead = viaL ? teamLeader(tid) : null;
+      if (viaL && !lead) { viaL = false; toast(L('That group has no leader yet, so the task went to the whole group.', 'الفريق ده لسه مفيش ليدر، فالتاسك راحت للفريق كله.')); }
+      var team = allTeam || oneTeam || viaL;
       var drv = f('#fdr').trim();
-      var row = { title: f('#ft').trim(), assigned_to: team ? null : fwv, team: team, team_id: oneTeam ? fwv.slice(2) : null, priority: f('#fp'), due_date: f('#fdu') || null, drive_link: drv && goodUrl(drv) ? drv : null, description: f('#fd'), client_id: f('#fcl') || null };
+      var row = { title: f('#ft').trim(), assigned_to: team ? (viaL ? lead.id : null) : fwv, team: team, team_id: tid, via_leader: !!viaL, priority: f('#fp'), due_date: f('#fdu') || null, drive_link: drv && goodUrl(drv) ? drv : null, description: f('#fd'), client_id: f('#fcl') || null };
+      var wt = SQL22 && f('#fwt') ? f('#fwt') : '';
+      row.work_type = wt || null;
+      if (wt && (!t || t.work_type !== wt) && !gateSteps(t || {}).length) {
+        row.checklist = ((t && t.checklist) || []).concat(delivSteps(wt));
+      }
       if (PTS_COLS) {
         var pvN = parseInt(f('#fpts'), 10);
         row.points_value = isNaN(pvN) || pvN < 1 ? 5 : Math.min(100, pvN);
@@ -1310,7 +1874,8 @@ V.attend = function () {
         row.estimate_unit = f('#fduu') === 'hours' ? 'hours' : 'days';
         if (PTS_COLS) row.due_date = durN ? null : (t && t.due_date ? t.due_date : null);
       }
-      if (!SQL16) { delete row.drive_link; delete row.team_id; if (oneTeam) { row.team = false; row.assigned_to = me.id; toast(L('Sending to a team needs the activation step. This one went to you.', 'الإرسال لفريق محتاج خطوة التفعيل. التاسك دي راحتلك إنت.')); } }
+      if (!SQL16) { delete row.drive_link; delete row.team_id; if (oneTeam || viaL) { row.team = false; row.assigned_to = me.id; toast(L('Sending to a team needs the activation step. This one went to you.', 'الإرسال لفريق محتاج خطوة التفعيل. التاسك دي راحتلك إنت.')); } }
+      if (!SQL22) { delete row.work_type; delete row.via_leader; }
       if (t) {
         var moved = row.assigned_to !== t.assigned_to || !!row.team !== !!t.team;
         var okE = await act(async function () { var r = await Store.update('tasks', t.id, row); if (moved) await notify(row.team ? (row.team_id ? teamIds(row.team_id) : allIds()) : [row.assigned_to], 'task_moved', 'tasks', row.title); return r; }, 'saved');
@@ -1344,8 +1909,12 @@ V.attend = function () {
     var rows = ms.map(function (p) { var n = D.tasks.filter(function (t) { return t.client_id === c.id && t.assigned_to === p.id && t.status !== 'done'; }).length; return '<div class="payrow"><div><div class="t">' + esc(p.name || p.email) + '</div></div><span class="paytag">' + n + ' ' + L('open', 'مفتوحة') + '</span></div>'; }).join('');
     return '<h2>' + L('Workload on this client', 'الشغل على العميل') + '</h2>' + (rows || '<div class="calnone">' + L('No one is assigned yet.', 'لسه مفيش حد متعين.') + '</div>');
   }
-  function workLine(uid) {
-    var cl = D.client_members.filter(function (m) { return m.user_id === uid; }).length;
+  /* the clients a person is on: one list, used for the number and for the chips */
+  function clientsOf(uid) {
+    return D.clients.filter(function (c) { return c.status !== 'closed' && D.client_members.some(function (m) { return m.client_id === c.id && m.user_id === uid; }); });
+  }
+  function workLine(uid, clCount) {
+    var cl = clCount == null ? clientsOf(uid).length : clCount;
     var op = D.tasks.filter(function (t) { return t.assigned_to === uid && t.status !== 'done'; });
     var late = op.filter(isLate).length;
     return '<p class="sub">' + cl + ' ' + L(cl === 1 ? 'client' : 'clients', 'عملاء') + ' · ' + op.length + ' ' + L('open tasks', 'مهام مفتوحة') + (late ? ' · ' + late + ' ' + L('overdue', 'متأخرة') : '') + '</p>';
@@ -1445,13 +2014,38 @@ V.attend = function () {
     [].slice.call(document.querySelectorAll('#sheetin [data-lkdel]')).forEach(function (b) { b.onclick = function () { var lk = (t.links || []).slice(); lk.splice(+b.dataset.lkdel, 1); save({ links: lk }).then(function () { reopen(true); }); }; });
     var la = $('#lkadd'); if (la) la.onclick = function () { var u = f('#flu').trim(); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; if (!goodUrl(u)) { toast(T('a.badurl')); return $('#flu').focus(); } var lk = (t.links || []).concat([{ n: '', u: u }]); save({ links: lk }).then(function () { reopen(true); }); };
   }
+  /* ---------- the delivery inside the task, and the leader handing it to the group ---------- */
+  function deliveryHtml(t, can) {
+    var g = gateSteps(t), gd = g.filter(function (x) { return x.d; }).length;
+    var head = '<h2>' + L('Delivery', 'التسليم') + (g.length ? ' · ' + gd + '/' + g.length : '') + '</h2>';
+    var done = delivered(t);
+    var sub = done
+      ? '<p class="sub" style="margin:0 0 8px">' + L('Delivered', 'اتسلّم') + (t.delivered_at ? ' · ' + I18N.date(t.delivered_at) + ' · ' + hm(t.delivered_at) : '') + '</p>'
+      : '<p class="sub" style="margin:0 0 8px">' + L('A task does not close without the delivery link and the note.', 'الـ Task مش بتتقفل غير بلينك التسليم والملاحظة.') + '</p>';
+    if (!can) return head + sub + (done
+      ? '<div class="lkrow"><a href="' + esc(t.delivery_link) + '" target="_blank" rel="noopener"><b dir="ltr">' + esc(String(t.delivery_link).replace(/^https?:\/\//, '').slice(0, 46)) + '</b></a></div><p>' + esc(t.delivery_note) + '</p>'
+      : '<div class="calnone">' + L('Not delivered yet.', 'لسه متسلّمش.') + '</div>');
+    return head + sub +
+      '<label class="fld"><span>' + L('Delivery link', 'لينك التسليم') + '</span><input id="fdl" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://" value="' + esc(t.delivery_link || '') + '"></label>' +
+      '<label class="fld"><span>' + L('Delivery note', 'ملاحظة التسليم') + '</span><textarea id="fdn" maxlength="300" placeholder="' + L('What was delivered, where, and anything the client should know', 'اتسلّم إيه، فين، وأي ملاحظة للعميل') + '">' + esc(t.delivery_note || '') + '</textarea></label>' +
+      '<button class="btn" id="dlvsave">' + (done ? L('Update the delivery', 'تعديل التسليم') : L('Deliver', 'تسليم')) + '</button>';
+  }
+  function distributeHtml(t) {
+    if (!t.via_leader || !t.team_id) return '';
+    var lead = teamLeader(t.team_id);
+    if (!lead || lead.id !== me.id) return '<p class="sub">' + L('Sent through the group leader: ', 'ماشية عن طريق ليدر الفريق: ') + esc(lead ? (lead.name || lead.email) : '-') + '</p>';
+    var ms = profiles.filter(function (p) { return p.team === t.team_id && p.id !== me.id && !p.disabled_at; });
+    return '<h2>' + L('Hand it to your group', 'وزّعها على فريقك') + '</h2><p class="sub">' + L('Pick who does it. It moves to their name and they get a notification.', 'اختار مين ينفّذها. هتتحوّل باسمه وهيوصل إشعار.') + '</p>' +
+      (ms.length ? '<div class="pick">' + ms.map(function (p) { return '<button class="pk" data-dst="' + t.id + ':' + p.id + '">' + avatar(p) + '<span>' + esc(p.name || p.email) + '</span></button>'; }).join('') + '</div>'
+        : '<div class="calnone">' + L('Nobody else on this group.', 'مفيش حد تاني في الفريق ده.') + '</div>');
+  }
   function taskDetail(id) {
     var t = D.tasks.filter(function (x) { return x.id === id; })[0]; if (!t) return;
     var cm = D.task_comments.filter(function (c) { return c.task_id === id; }).sort(function (a, b) { return a.created_at.localeCompare(b.created_at); });
     var canSt = isMgr() || t.assigned_to === me.id || t.created_by === me.id;
     var members = profiles.filter(function (p) { return p.id !== t.created_by; });
     var team = t.team ? '<div class="ack">' + members.map(function (p) { return '<span class="' + (acked(t, p.id) ? 'y' : '') + '">' + (acked(t, p.id) ? '✓ ' : '') + esc(p.name || p.email) + '</span>'; }).join('') + '</div>' + (t.created_by !== me.id && !acked(t, me.id) ? '<button class="btn ok" id="ack" style="width:100%;margin-bottom:10px">' + T('ack.mine') + '</button>' : '') : '';
-    openSheet('<h2>' + esc(t.title) + '</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">' + (t.client_id ? '<button class="pill" data-client="' + t.client_id + '">' + esc(clientName(t.client_id)) + '</button>' : '') + (t.team ? '<span class="pill">' + (t.team_id ? esc(teamLabel(t.team_id)) : T('whole')) + '</span>' : '') + (t.drive_link ? '<a class="pill" href="' + esc(t.drive_link) + '" target="_blank" rel="noopener">Drive ↗</a>' : '') + (t.estimate_value != null ? '<span class="pill">' + esc(String(t.estimate_value)) + ' ' + (t.estimate_unit === 'hours' ? L('h', 'ساعة') : L('d', 'يوم')) + '</span>' : '') + (t.due_time ? '<span class="pill" dir="ltr">' + esc(String(t.due_time).slice(0, 5)) + '</span>' : '') + pill(t.status, T('st.' + t.status)) + pill(t.priority, T('pr.' + t.priority)) + (isLate(t) ? pill('urgent', T('overdue')) : '') + '</div><p style="color:var(--ash)">' + T('from.admin') + ': ' + esc(nameOf(t.created_by)) + ' · ' + (t.team ? T('whole') : t.assigned_to ? T('to') + ': ' + esc(nameOf(t.assigned_to)) : '') + (t.due_date ? ' · ' + I18N.date(t.due_date) : '') + '</p><p>' + esc(t.description) + '</p>' + team + checklistBlock(t, canSt) + linksBlock(t, canSt) +
+    openSheet('<h2>' + esc(t.title) + '</h2><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">' + (t.client_id ? '<button class="pill" data-client="' + t.client_id + '">' + esc(clientName(t.client_id)) + '</button>' : '') + (t.team ? '<span class="pill">' + (t.team_id ? esc(teamLabel(t.team_id)) : T('whole')) + '</span>' : '') + (t.drive_link ? '<a class="pill" href="' + esc(t.drive_link) + '" target="_blank" rel="noopener">Drive ↗</a>' : '') + (t.estimate_value != null ? '<span class="pill">' + esc(String(t.estimate_value)) + ' ' + (t.estimate_unit === 'hours' ? L('h', 'ساعة') : L('d', 'يوم')) + '</span>' : '') + (t.due_time ? '<span class="pill" dir="ltr">' + esc(String(t.due_time).slice(0, 5)) + '</span>' : '') + pill(t.status, T('st.' + t.status)) + pill(t.priority, T('pr.' + t.priority)) + (t.work_type ? '<span class="pill">' + esc(workLabel(t.work_type)) + '</span>' : '') + (t.via_leader ? '<span class="pill">' + L('With the leader', 'مع الليدر') + '</span>' : '') + (isLate(t) ? pill('urgent', T('overdue')) : '') + '</div><p style="color:var(--ash)">' + T('from.admin') + ': ' + esc(nameOf(t.created_by)) + ' · ' + (t.team ? T('whole') : t.assigned_to ? T('to') + ': ' + esc(nameOf(t.assigned_to)) : '') + (t.due_date ? ' · ' + I18N.date(t.due_date) : '') + '</p><p>' + esc(t.description) + '</p>' + team + checklistBlock(t, canSt) + deliveryHtml(t, canSt) + distributeHtml(t) + linksBlock(t, canSt) +
       '<div id="vlist"></div>' + voiceBox('vb2') +
       (canSt ? '<label class="fld"><span>' + T('f.status') + '</span><select id="fs">' + options(['todo', 'in_progress', 'done'], 'st.', t.status) + '</select></label>' : '') +
       (canSt ? timeBlock(t) : '') +
@@ -1465,10 +2059,28 @@ V.attend = function () {
       box.innerHTML = '<h2>' + T('voice.h') + '</h2>';
       rows.forEach(function (v) { var d = document.createElement('div'); d.className = 'cm'; var sm = document.createElement('small'); sm.textContent = nameOf(v.user_id) + ' · ' + I18N.ago(v.created_at) + ' · ' + fmt(v.secs || 0); var au = document.createElement('audio'); au.controls = true; au.preload = 'none'; au.src = v.audio; d.appendChild(sm); d.appendChild(wave(v.id || v.created_at)); d.appendChild(au); box.appendChild(d); });
     }).catch(function () {});
-    bindVoice('vb2', function (r) { act(async function () { await Store.insert('voice_notes', { task_id: id, audio: r.data, secs: r.secs }); await notify(others(), 'task_comment', 'tasks', t.title); }).then(function () { taskDetail(id); }); });
-    var s = $('#fs'); if (s) s.onchange = function () { act(async function () { await Store.update('tasks', id, { status: s.value }); if (s.value === 'done') { window.__fx = 1; await notify([t.created_by], 'task_done', 'tasks', t.title); } }, 'saved').then(function () { taskDetail(id); }); };
+    bindVoice('vb2', function (r) { act(async function () { await Store.insert('voice_notes', { task_id: id, audio: r.data, secs: r.secs }); await notify(others(), 'task_comment', 'tasks', t.title, id); }).then(function () { taskDetail(id); }); });
+    var dsv = $('#dlvsave');
+    if (dsv) dsv.onclick = function () {
+      var u = f('#fdl').trim(), n = f('#fdn').replace(/\s+/g, ' ').trim();
+      if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+      if (!goodUrl(u)) { toast(T('a.badurl')); return $('#fdl').focus(); }
+      if (n.length < 2) { toast(L('Write the delivery note.', 'اكتب ملاحظة التسليم.')); return $('#fdn').focus(); }
+      act(function () { return Store.update('tasks', id, { delivery_link: u, delivery_note: n.slice(0, 300), delivered_at: new Date().toISOString() }); }, 'saved').then(function () { taskDetail(id); });
+    };
+    var s = $('#fs');
+    if (s) s.onchange = function () {
+      if (s.value === 'done' && closeWhy(t)) {
+        var why = closeWhy(t);
+        s.value = t.status;
+        toast(why);
+        var dl = $('#fdl'); if (dl) dl.scrollIntoView({ block: 'center' });
+        return;
+      }
+      act(async function () { await Store.update('tasks', id, { status: s.value }); if (s.value === 'done') { window.__fx = 1; await notify([t.created_by], 'task_done', 'tasks', t.title); } }, 'saved').then(function () { taskDetail(id); });
+    };
     if ($('#ack')) $('#ack').onclick = function () { act(async function () { await Store.insert('task_ack', { task_id: id }); await notify([t.created_by], 'task_ack', 'tasks', t.title); }, 'ack.ok').then(function () { taskDetail(id); }); };
-    $('#cmok').onclick = function () { var b = f('#fcm').trim(); if (!b) return; act(async function () { await Store.insert('task_comments', { task_id: id, body: b }); await notify(others(), 'task_comment', 'tasks', t.title); }).then(function () { taskDetail(id); }); };
+    $('#cmok').onclick = function () { var b = f('#fcm').trim(); if (!b) return; act(async function () { await Store.insert('task_comments', { task_id: id, body: b }); await notify(others(), 'task_comment', 'tasks', t.title, id); }).then(function () { taskDetail(id); }); };
     if ($('#ted')) $('#ted').onclick = function () { newTask(null, t); };
     if ($('#tdel')) $('#tdel').onclick = function () { act(function () { return delOk().then(function () { return Store.remove('tasks', id); }); }, 'saved').then(function (ok) { if (ok) closeSheet(); }); };
   }
@@ -1555,6 +2167,11 @@ V.attend = function () {
     var h = '<h1>' + T('expenses') + '</h1><p class="sub">' + T('e.intro') + '</p>' + scopeBar();
     h += '<div class="two3"><div class="kpi red"><b>' + pend + '</b><span>' + T('ls.pending') + '</span></div><div class="kpi"><b>' + money(tot) + '</b><span>' + T('ls.approved') + '</span></div></div>';
     h += '<button class="btn" data-new="expense" style="margin:4px 0 14px">' + T('new.expense') + '</button>';
+    var switched = false;
+    if (!rows.length && isMgr()) {
+      var teamN = D.expenses.filter(function (r) { return r.user_id !== me.id; }).length;
+      if (teamN) { switched = true; h += '<div class="card"><b>' + L('Nothing of yours here.', 'مفيش حاجة ليك هنا.') + '</b><p class="m" style="color:var(--ash);margin:6px 0 10px">' + L('The team has ' + teamN + ' expense' + (teamN === 1 ? '' : 's') + ' waiting on this page.', 'الفريق عنده ' + teamN + ' طلب على الصفحة دي.') + '</p><button class="btn" data-scope="all">' + L('Open the team tab', 'افتح تبويب الفريق') + '</button></div>'; }
+    }
     h += rows.length ? rows.map(function (r) { return '<button class="item" data-expense="' + r.id + '"><div class="t">' + money(r.amount) + ' · ' + T('e.' + r.kind) + '</div><div class="m">' + pill(r.status, T('ls.' + r.status)) + '<span>' + esc(nameOf(r.user_id)) + '</span><span>' + I18N.ago(r.created_at) + '</span></div></button>'; }).join('') : EMPTY();
     return h;
   };
@@ -1603,10 +2220,11 @@ V.attend = function () {
 
   /* ---------- events ---------- */
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis],[data-disgo],[data-tdel2],[data-staff],[data-sec],[data-snt],[data-ackview],[data-ptuser],[data-ptrule],[data-ptruledel]'); if (!t) return;
+    var t = e.target.closest('[data-scope],[data-f],[data-go],[data-task],[data-leave],[data-client],[data-mat],[data-chat],[data-acc],[data-resign],[data-expense],[data-asset],[data-new],[data-role],[data-prof],[data-act],[data-nref],[data-pickstar],[data-cal],[data-cm],[data-cmp],[data-cmopen],[data-cmdone],[data-newtask],[data-setrole],[data-dis],[data-disgo],[data-tdel2],[data-more],[data-staff],[data-sec],[data-snt],[data-ackview],[data-ptuser],[data-ptrule],[data-ptruledel],[data-dst],[data-devmonth],[data-specf],[data-spdel]'); if (!t) return;
     var d = t.dataset;
     if (d.scope) { scope = d.scope; render(0); }
-    else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; render(0); }
+    else if (d.f) { var p = d.f.split(':'); filters[p[0]] = p[1]; boardShown = BOARD_PAGE; render(0); }
+    else if (d.more) { boardShown += BOARD_PAGE; render(0); }
     else if (d.chat) chatOpen(d.chat);
     else if (d.acc) { var qa = d.acc.split(':'); t.disabled = true; act(function () { return Store.decideAccount(qa[0], qa[1] === '1'); }, 'saved').then(function (ok) { if (ok) { var left = pendReq(); if (left) accSheet(); else closeSheet(); } else accSheet(); }); }
     else if (d.go) goto(ORDER.indexOf(d.go));
@@ -1623,6 +2241,10 @@ V.attend = function () {
     else if (d.prof) profileSheet(d.prof);
     else if (d.pickstar) pickStar(d.pickstar);
     else if (d.cal) { if (d.cal === 'prev') calM = new Date(calM.getFullYear(), calM.getMonth() - 1, 1); else if (d.cal === 'next') calM = new Date(calM.getFullYear(), calM.getMonth() + 1, 1); else calDay = d.cal.slice(4); render(0); }
+    else if (d.dst) {
+      var qd2 = d.dst.split(':'); t.disabled = true;
+      act(async function () { var tk = D.tasks.filter(function (x) { return x.id === qd2[0]; })[0]; await Store.update('tasks', qd2[0], { assigned_to: qd2[1], via_leader: false }); await notify([qd2[1]], 'task_moved', 'tasks', tk ? tk.title : ''); }, 'saved').then(function (ok) { if (ok) taskDetail(qd2[0]); else t.disabled = false; });
+    }
     else if (d.cm) { var q = d.cm.split(':'); toggleMember(q[0], q[1]); }
     else if (d.setrole) { var sr = d.setrole.split(':'); act(function () { return Store.update('profiles', sr[0], { role: sr[1] }); }, 'saved').then(function () { profileSheet(sr[0]); }); }
     else if (d.dis && d.dis.split(':')[1] === '1') { var xp = profiles.filter(function (x) { return x.id === d.dis.split(':')[0]; })[0]; if (xp) openSheet('<h2>' + L('Remove ', 'طرد ') + esc(xp.name || xp.email) + '</h2><p class="sub">' + L('The account closes now and this person cannot sign in. Their tasks, attendance, payroll and requests all stay exactly as they are. You can bring them back any time.', 'الحساب بيتقفل دلوقتي والشخص ده مش هيقدر يدخل. المهام والحضور والمرتبات والطلبات بتاعته كلها بتفضل زي ما هي. تقدر ترجّعه في أي وقت.') + '</p><div class="acts"><button class="btn danger" data-disgo="' + xp.id + '">' + L('Remove', 'طرد') + '</button><button class="btn ghost" data-prof="' + xp.id + '">' + T('cancel') + '</button></div>'); }
@@ -1637,6 +2259,9 @@ V.attend = function () {
     else if (d.cmdone) clientDetail(d.cmdone);
     else if (d.newtask) newTask(d.newtask);
     else if (d.act === 'teams') teamsSheet();
+    else if (d.act === 'specs') specSheet();
+    else if (d.specf) { specFilter = d.specf; render(0); }
+    else if (d.spdel) specRemove(d.spdel);
     else if (/^clr:/.test(d.act || '')) clearSheet(d.act.slice(4));
     else if (d.act === 'bcast') bcastSheet();
     else if (d.ackview) ackSheet(d.ackview);
@@ -1658,17 +2283,33 @@ V.attend = function () {
     else if (d.act === 'payedit') payEdit(d.u);
     else if (d.act === 'ptsmonth') { ptsMonth = d.m; PTS.err = ''; PTS.month = null; PTS.at = 0; if (inPanel && ORDER[cur] === 'points') { render(0); ptsFetch(true); } }
     else if (d.act === 'ptsretry') { PTS.err = ''; PTS.month = null; ptsFetch(true); render(0); }
+    else if (d.act === 'ptsfloor') {
+      var pf = $('#pfloor'), pe = $('#pfloorerr');
+      var pv = pf ? parseInt(pf.value, 10) : NaN;
+      if (isNaN(pv) || pv < 0 || pv > 100000) { if (pe) pe.textContent = L('Write the floor in points, from 0 to 100000.', 'اكتب الحد الأدنى بالنقاط، من 0 لـ 100000.'); return; }
+      if (pe) pe.textContent = '';
+      ptsAct(function () { return Store.points.saveSettings({ threshold: pv }); }, 'saved');
+    }
     else if (d.act === 'ptsrules') ptsRulesSheet();
     else if (d.act === 'ptsmanual') ptsManualSheet();
+    else if (d.devmonth) { devMonth = monthShift(devMonth, +d.devmonth); if (devUid) staffSheet(devUid); }
     else if (d.ptuser) ptsPersonSheet(d.ptuser);
     else if (d.ptrule) ptsRuleForm(d.ptrule);
     else if (d.ptruledel) ptsRuleDelete(d.ptruledel);
     else if (d.nref) { closeSheet(); goto(ORDER.indexOf(d.nref)); }
   });
   document.addEventListener('input', function (e) { if (e.target.id === 'q') { filters.q = e.target.value; var pos = e.target.selectionStart; render(0); var q = $('#q'); if (q) { q.focus(); try { q.setSelectionRange(pos, pos); } catch (x) {} } } });
-  document.addEventListener('change', function (e) { if (e.target.dataset && e.target.dataset.pjob !== undefined) { var ju = e.target.dataset.pjob, jv = e.target.value.replace(/\s+/g, ' ').trim().slice(0, 60), jo = profiles.filter(function (x) { return x.id === ju; })[0]; if (!jo || jv === (jo.job_title || '')) return; act(function () { return Store.update('profiles', ju, { job_title: jv || null }); }, 'saved').then(function () { profileSheet(ju); }); return; } if (e.target.dataset && e.target.dataset.tname !== undefined) { teamRename(e.target.dataset.tname, e.target.value); return; } if (e.target.dataset && e.target.dataset.pname !== undefined) { var pu = e.target.dataset.pname, pv = e.target.value.replace(/\s+/g, ' ').trim().slice(0, 60), po = profiles.filter(function (x) { return x.id === pu; })[0]; if (!po || pv === (po.name || '')) return; if (!pv) { toast(L('The name cannot be empty.', 'الاسم مينفعش يبقى فاضي.')); profileSheet(pu); return; } act(function () { return Store.update('profiles', pu, { name: pv }); }, 'saved').then(function () { profileSheet(pu); }); return; } if (e.target.id === 'attd') { attDay = e.target.value; if (!reqDay) reqDay = attDay; render(0); return; } if (e.target.id === 'reqday') { reqDay = e.target.value || reqDay; render(0); return; } if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
+  document.addEventListener('change', function (e) {
+    if (e.target.dataset && e.target.dataset.spec !== undefined) {
+      var sp = e.target.dataset.spec, sv = e.target.value || null, so = profiles.filter(function (x) { return x.id === sp; })[0];
+      if (!so || (so.specialism_id || '') === (sv || '')) return;
+      act(function () { return Store.update('profiles', sp, { specialism_id: sv }); }, 'saved').then(function () { if ($('#devtrend')) staffSheet(sp); else profileSheet(sp); });
+      return;
+    }
+    if (e.target.dataset && e.target.dataset.spname !== undefined) { specRename(e.target.dataset.spname, e.target.value); return; }
+    if (e.target.dataset && e.target.dataset.tlead !== undefined) { teamLeadSet(e.target.dataset.tlead, e.target.value); return; } if (e.target.dataset && e.target.dataset.tadd !== undefined) { var ta = e.target.dataset.tadd, tp = e.target.value; if (!tp) return; act(function () { return Store.setTeam(tp, ta); }, 'saved').then(function () { teamsSheet(); }); return; } if (e.target.dataset && e.target.dataset.pspec !== undefined) { var su = e.target.dataset.pspec, sv = e.target.value.replace(/\s+/g, ' ').trim().slice(0, 60), so = profiles.filter(function (x) { return x.id === su; })[0]; if (!so || sv === (so.specialism || '')) return; act(function () { return Store.update('profiles', su, { specialism: sv || null }); }, 'saved').then(function () { staffSheet(su); }); return; } if (e.target.dataset && e.target.dataset.pjob !== undefined) { var ju = e.target.dataset.pjob, jv = e.target.value.replace(/\s+/g, ' ').trim().slice(0, 60), jo = profiles.filter(function (x) { return x.id === ju; })[0]; if (!jo || jv === (jo.job_title || '')) return; act(function () { return Store.update('profiles', ju, { job_title: jv || null }); }, 'saved').then(function () { profileSheet(ju); }); return; } if (e.target.dataset && e.target.dataset.tname !== undefined) { teamRename(e.target.dataset.tname, e.target.value); return; } if (e.target.dataset && e.target.dataset.pname !== undefined) { var pu = e.target.dataset.pname, pv = e.target.value.replace(/\s+/g, ' ').trim().slice(0, 60), po = profiles.filter(function (x) { return x.id === pu; })[0]; if (!po || pv === (po.name || '')) return; if (!pv) { toast(L('The name cannot be empty.', 'الاسم مينفعش يبقى فاضي.')); profileSheet(pu); return; } act(function () { return Store.update('profiles', pu, { name: pv }); }, 'saved').then(function () { profileSheet(pu); }); return; } if (e.target.id === 'attd') { attDay = e.target.value; if (!reqDay) reqDay = attDay; render(0); return; } if (e.target.id === 'reqday') { reqDay = e.target.value || reqDay; render(0); return; } if (e.target.id === 'attf') { attFilter = e.target.value; render(0); return; } if (e.target.dataset && e.target.dataset.team !== undefined) { var tu = e.target.dataset.team, tv = e.target.value; act(function () { return Store.setTeam(tu, tv); }, 'saved').then(function () { profileSheet(tu); }); return; } var r = e.target.dataset && e.target.dataset.role; if (r) act(function () { return Store.setRole(r, e.target.value); }, 'saved'); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheetOpen) closeSheet(); });
-  $('#stage').addEventListener('click', function (e) { var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(); if (e.target.closest('#reqsave')) return saveReqTime(); var pwb = e.target.closest('#mpw'); if (pwb) return pwSheet(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
+  $('#stage').addEventListener('click', function (e) { var hb = e.target.closest('#homeatt'); if (hb) return toggleAttend(hb); var ab = e.target.closest('#attbtn'); if (ab) return toggleAttend(ab); if (e.target.closest('#reqsave')) return saveReqTime(); var pwb = e.target.closest('#mpw'); if (pwb) return pwSheet(); var b = e.target.closest('#mlang'), o = e.target.closest('#mout'); if (b) toggleLang(); if (o) logout(); });
 
   function saveReqTime() {
     var el = $('#reqtime'); if (!el) return;
@@ -1693,10 +2334,41 @@ V.attend = function () {
       if (drop) Store.pushDrop(t); else Store.pushSave(t);
     } catch (e) {}
   }
-  function toggleAttend() { if (myCheckin()) return; act(function () { return Store.insert('attendance', {}); }, 'att.hi'); }
+  /* v144: the press answers itself. The button goes into a pending state on the tap and settles
+     into the confirmed state from the write's own result, so the panel never has to change and
+     nobody presses twice waiting for a sign. */
+  function attBtns(el) {
+    var out = [];
+    [el, $('#attbtn'), $('#homeatt')].forEach(function (b) { if (b && out.indexOf(b) < 0) out.push(b); });
+    return out;
+  }
+  function attLabel(b, done, at) {
+    if (!done) return T('att.checkin');
+    return b.id === 'homeatt' ? L('Checked in · ', 'تم تسجيل الحضور · ') + hm12(at) : L('Checked in', 'تم تسجيل الحضور');
+  }
+  function toggleAttend(el) {
+    if (myCheckin()) return;
+    var btns = attBtns(el);
+    if (btns.some(function (b) { return b.dataset.state === 'pending'; })) return;   /* a second tap while the write is in flight */
+    btns.forEach(function (b) { b.dataset.state = 'pending'; b.disabled = true; b.classList.add('is-pending'); b.textContent = L('Checking in…', 'بنسجّل حضورك…'); });
+    Store.insert('attendance', {}).then(function (row) {
+      var mine = (row && row.check_in) ? row : { user_id: me.id, check_in: new Date().toISOString() };
+      D.attendance = (D.attendance || []).concat([mine]);
+      var at = (myCheckin() || mine).check_in;
+      attBtns(el).forEach(function (b) { b.dataset.state = 'done'; b.disabled = true; b.classList.remove('is-pending'); b.classList.add('is-done'); b.textContent = attLabel(b, true, at); });
+      var line = $('#attwhen');
+      if (line) { line.hidden = false; line.innerHTML = attLine(myCheckin() || mine); }
+      toast(T('att.hi'));
+      /* the roll call and the history read the table itself; they catch up without a repaint */
+      Store.list('attendance').then(function (rows) { if (rows) D.attendance = rows; }).catch(function () {});
+    }).catch(function (e) {
+      attBtns(el).forEach(function (b) { b.dataset.state = ''; b.disabled = b.id === 'attbtn' ? !!myCheckin() : false; b.classList.remove('is-pending'); b.textContent = attLabel(b, false); });
+      toast(failMsg(e));
+    });
+  }
   function quickAdd() { var id = ORDER[cur]; if (id === 'tasks') newTask(); else if (id === 'leaves') newLeave(); else if (id === 'clients') clientForm(); else if (id === 'materials') matForm(); else if (id === 'resign') newResign(); else if (id === 'expenses') newExpense(); else if (id === 'assets') newAsset(); }
   function toggleLang() { I18N.set(I18N.lang === 'ar' ? 'en' : 'ar'); chrome(); if (me) { render(0); buildMenu(); dset(DI(cur)); } }
-  function chrome() { applyText(); if (window.__theme) window.__theme(document.documentElement.getAttribute('data-theme') || 'light'); $('#applang').textContent = T('lang'); $('#authlang').textContent = T('lang'); $('#authgo').textContent = T('auth.go.in'); var rg = $('#reqgo'); if (rg) rg.textContent = T('auth.req.send'); var rr = $('#reqrole'); if (rr) { rr.children[0].textContent = T('role.employee'); rr.children[1].textContent = T('role.admin'); } var d = $('#demobar'); $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout'); if (Store.mode === 'demo' && me) { d.hidden = false; d.innerHTML = '<span>' + T('demo.bar') + '</span><button id="dreset">' + T('demo.reset') + '</button>'; $('#dreset').onclick = function () { Store.resetDemo(); location.reload(); }; } else d.hidden = true; }
+  function chrome() { document.body.classList.toggle('signedin', !!me); applyText(); try { buildAuthExtras(); } catch (e) {} if (window.__theme) window.__theme(document.documentElement.getAttribute('data-theme') || 'light'); $('#applang').textContent = T('lang'); $('#authlang').textContent = T('lang'); $('#authgo').textContent = T('auth.go.in'); var rg = $('#reqgo'); if (rg) rg.textContent = T('auth.req.send'); var rr = $('#reqrole'); if (rr) { rr.children[0].textContent = T('role.employee'); rr.children[1].textContent = T('role.admin'); } var d = $('#demobar'); $('#bellt').textContent = T('bell'); $('#mout2').textContent = T('logout'); if (Store.mode === 'demo' && me) { d.hidden = false; d.innerHTML = '<span>' + T('demo.bar') + '</span><button id="dreset">' + T('demo.reset') + '</button><button id="dexit">' + L('Exit the demo', 'خروج من التجريبي') + '</button>'; $('#dreset').onclick = function () { Store.resetDemo(); location.reload(); }; $('#dexit').onclick = function () { Store.exitDemo(); location.replace('index.html'); }; } else d.hidden = true; var nab = $('#newaccbtn'); if (nab) nab.hidden = Store.mode === 'demo'; }
   function theme(t) { document.documentElement.setAttribute('data-theme', t); try { localStorage.setItem('crm.theme', t); } catch (e) {} [].forEach.call(document.querySelectorAll('meta[name=theme-color]'), function (m) { m.removeAttribute('media'); m.setAttribute('content', t === 'dark' ? '#0E0E10' : '#FFFFFF'); }); var b = $('#apptheme'); if (b) b.textContent = t === 'dark' ? (I18N.lang === 'ar' ? 'الوضع الفاتح' : 'Light mode') : (I18N.lang === 'ar' ? 'الوضع الليلي' : 'Dark mode'); }
   $('#apptheme').onclick = function () { theme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); };
   window.__theme = theme; theme(document.documentElement.getAttribute('data-theme') || 'light');
@@ -1707,11 +2379,33 @@ V.attend = function () {
   /* the wait in the lockout message: "2 minutes" reads wrong in Arabic, so the number carries its own word */
   function lockMsg(m) { m = Math.max(1, Math.round(+m) || 1); var w = I18N.lang === 'ar' ? (m === 1 ? 'دقيقة' : m === 2 ? 'دقيقتين' : m + ' دقايق') : (m === 1 ? '1 minute' : m + ' minutes'); return T('auth.locked').replace('{m}', w); }
   /* ---------- auth ---------- */
+  /* one message, but the field it is about is marked and focused. This lived inside the login form's
+     submit handler, so the sign-up form called a name it could not see and its own checks threw
+     silently: an empty or short field produced no message at all. It is one function for both forms. */
+  function badFields(list, msg) {
+    var first = null;
+    [].forEach.call(document.querySelectorAll('#auth input.bad, #auth textarea.bad, #auth select.bad'), function (n) { n.classList.remove('bad'); n.removeAttribute('aria-invalid'); });
+    (list || []).forEach(function (n) {
+      if (!n) return;
+      n.classList.add('bad'); n.setAttribute('aria-invalid', 'true');
+      if (!first) first = n;
+    });
+    /* the message goes on the form the field is on: the sign-up form has its own line, and the
+       login form's line is hidden while that form is */
+    var host = first && first.closest ? first.closest('form') : null;
+    var err = (host && host.querySelector('.err[role=alert]')) || $('#autherr');
+    if (err) err.textContent = msg;
+    if (first && first.focus) { try { first.focus(); } catch (e) {} }
+  }
+  [].forEach.call(document.querySelectorAll('#authform input, #reqform input'), function (n) {
+    n.addEventListener('input', function () { n.classList.remove('bad'); n.removeAttribute('aria-invalid'); });
+  });
   $('#authgo').textContent = T('auth.go.in');
   $('#authform').onsubmit = async function (e) {
     e.preventDefault(); var fm = e.target, em = fm.email.value.trim(), pw = fm.password.value, err = $('#autherr'); err.textContent = '';
-    if (!em || !pw) { err.textContent = T('auth.fill'); return; }
-    try { me = await Store.signIn({ email: em, password: pw }); if (!me) { err.textContent = T('auth.confirm'); return; } try { localStorage.setItem('crm.entered', '1'); } catch (e0) {} enter(); }
+    if (!em || !pw) { badFields([fm.email, fm.password], T('auth.fill')); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { badFields([fm.email], L('That email does not look right.', 'الإيميل ده مش مظبوط.')); return; }
+    try { me = await Store.signIn({ email: em, password: pw }); if (!me) { err.textContent = T('auth.confirm'); return; } try { if (!Store.inDemo()) localStorage.setItem('crm.entered', '1'); } catch (e0) {} enter(); }
     catch (x) { var m = String(x && x.message || x), lk = /^locked:(\d+)/.exec(m);
       if (lk) err.textContent = lockMsg(lk[1]);
       else if (/^bad:(\d+)/.test(m)) { err.textContent = T('auth.bad') + ' ' + T('auth.left').replace('{n}', /^bad:(\d+)/.exec(m)[1]); try { var rst = await Store.accountRequestStatus(em); if (rst === 'pending') err.textContent = T('auth.pending'); else if (rst === 'rejected') err.textContent = T('auth.rejected'); } catch (e2) {} }
@@ -1719,24 +2413,239 @@ V.attend = function () {
   };
   $('#demobtn').hidden = false;
   $('#demobtn').onclick = async function () { me = await Store.demoSeed(); enter(); };
+  /* ---------- auth extras: the way in for someone locked out, and a look at the password ---------- */
+  var CONTACT = { mail: 'yassin.alrashidi.112@gmail.com', tel: '201157385091', telShow: '+20 115 738 5091' };
+  /* the forms stack above the help block and the footer, in one place on the card */
+  function authAnchor(card) { return card.querySelector('.authhelp') || card.querySelector('#authlang') || card.querySelector('.foot'); }
+  function buildAuthHelp() {
+    var card = document.querySelector('#auth .authcard'); if (!card) return;
+    var old = card.querySelector('.authhelp'); if (old) old.remove();
+    var d = document.createElement('div'); d.className = 'authhelp';
+    var wa = 'https://wa.me/' + CONTACT.tel + '?text=' + encodeURIComponent(L('I need help signing in to Shadows CRM', 'محتاج مساعدة أدخل على السي ار ام'));
+    d.innerHTML = '<span class="ah-t">' + L("Can't get in?", 'مش قادر تدخل؟') + '</span>' +
+      '<a class="ah-l" href="mailto:' + CONTACT.mail + '">' + CONTACT.mail + '</a>' +
+      '<a class="ah-l" href="' + wa + '" target="_blank" rel="noopener noreferrer">' + CONTACT.telShow + '</a>';
+    var anchor = card.querySelector('#authlang') || card.querySelector('.foot');
+    if (anchor) card.insertBefore(d, anchor); else card.appendChild(d);
+  }
+  function addEye(input) {
+    if (!input || input.dataset.eye) return;
+    input.dataset.eye = '1';
+    var wrap = input.parentNode; if (!wrap) return;
+    wrap.classList.add('haseye');
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'eye'; b.tabIndex = 0;
+    b.setAttribute('aria-label', L('Show password', 'إظهار كلمة السر'));
+    b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.6"/></svg>';
+    b.onclick = function () {
+      var show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      b.classList.toggle('on', show);
+      b.setAttribute('aria-pressed', show ? 'true' : 'false');
+      try { input.focus(); } catch (e) {}
+    };
+    wrap.appendChild(b);
+  }
+  /* ---------- password recovery: the link from Supabase comes back with a recovery token ---------- */
+  var RECOV = { token: '', email: '', blocking: false, done: false };
+  function hashPick(s, k) { var m = new RegExp('(?:^|&)' + k + '=([^&]*)').exec(s); return m ? decodeURIComponent(String(m[1]).replace(/\+/g, ' ')) : ''; }
+  function recoveryFromUrl() {
+    var h = String(location.hash || '').replace(/^#/, ''), q = String(location.search || '').replace(/^\?/, '');
+    return {
+      type: hashPick(h, 'type') || hashPick(q, 'type'),
+      token: hashPick(h, 'access_token') || hashPick(q, 'access_token'),
+      code: hashPick(q, 'code') || hashPick(h, 'code'),
+      err: hashPick(h, 'error_code') || hashPick(q, 'error_code') || hashPick(h, 'error') || hashPick(q, 'error')
+    };
+  }
+  /* the token never stays in the address bar or in history: it is read once, then kept for this tab only */
+  function scrubUrl() { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+  function recovStash(tok) { try { if (tok) sessionStorage.setItem('crm.recov', tok); else sessionStorage.removeItem('crm.recov'); } catch (e) {} }
+  function recovStashed() { try { return sessionStorage.getItem('crm.recov') || ''; } catch (e) { return ''; } }
+
+  /* the link on the sign-in screen: ask Supabase for the mail. It sends it, the app never does. */
+  function buildForgotForm(card) {
+    if (!card || document.getElementById('forgotform')) return;
+    var f = document.createElement('form');
+    f.id = 'forgotform'; f.noValidate = true; f.hidden = true;
+    f.innerHTML = '<p class="sub">' + T('auth.forgot.hint') + '</p>' +
+      '<label class="fld"><span>' + T('auth.email') + '</span><input name="femail" type="email" dir="ltr" autocomplete="email" inputmode="email"></label>' +
+      '<p class="err" id="forgoterr" role="alert"></p><p class="err" id="forgotok" role="status" style="color:#1B7A3A"></p>' +
+      '<button class="btn big" type="submit" id="forgotgo">' + T('auth.forgot.send') + '</button>' +
+      '<button class="btn ghost" type="button" id="forgotback">' + T('back') + '</button>';
+    var anchor = authAnchor(card);
+    if (anchor) card.insertBefore(f, anchor); else card.appendChild(f);
+    var fb = document.createElement('button');
+    fb.type = 'button'; fb.id = 'forgotbtn'; fb.className = 'btn ghost';
+    fb.textContent = T('auth.forgot');
+    var na = document.getElementById('newaccbtn');
+    if (na && na.parentNode) na.parentNode.insertBefore(fb, na.nextSibling); else (card.querySelector('form') || card).appendChild(fb);
+    fb.onclick = function () {
+      ['#authform', '#reqform', '#recoverform'].forEach(function (s) { var n = $(s); if (n) n.hidden = true; });
+      f.hidden = false;
+      document.getElementById('forgoterr').textContent = ''; document.getElementById('forgotok').textContent = '';
+      try { f.femail.focus(); } catch (e) {}
+    };
+    document.getElementById('forgotback').onclick = function () { f.hidden = true; document.getElementById('authform').hidden = false; };
+    f.onsubmit = async function (e) {
+      e.preventDefault();
+      var em = f.femail.value.trim(), err = document.getElementById('forgoterr'), ok = document.getElementById('forgotok'), go = document.getElementById('forgotgo');
+      err.textContent = ''; ok.textContent = ''; f.femail.classList.remove('bad');
+      if (!em) { err.textContent = L('Write your email.', 'اكتب الإيميل.'); f.femail.classList.add('bad'); f.femail.focus(); return; }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { err.textContent = L('That email does not look right.', 'الإيميل ده مش مظبوط.'); f.femail.classList.add('bad'); f.femail.focus(); return; }
+      go.disabled = true;
+      try { await Store.sendReset(em); ok.textContent = T('auth.forgot.sent'); }
+      catch (x) {
+        var m = String((x && x.message) || x);
+        err.textContent = /rate|too many|429/i.test(m) ? T('auth.forgot.rate') : failMsg(x);
+      }
+      go.disabled = false;
+    };
+  }
+  function showForgotOpen(msg) {
+    var f = document.getElementById('forgotform'); if (!f) return;
+    ['#authform', '#reqform', '#recoverform'].forEach(function (s) { var n = $(s); if (n) n.hidden = true; });
+    f.hidden = false;
+    var err = document.getElementById('forgoterr'); if (err) err.textContent = msg || '';
+    try { f.femail.focus(); } catch (e) {}
+  }
+
+  /* the return trip: the token from the link becomes the session the password change is written under */
+  function buildRecoverForm() {
+    var card = document.querySelector('#auth .authcard'); if (!card) return false;
+    if (document.getElementById('recoverform')) return true;
+    var f = document.createElement('form');
+    f.id = 'recoverform'; f.noValidate = true;
+    f.innerHTML = '<p class="sub">' + T('auth.reset.hint') + '</p>' +
+      '<p class="sub" id="recovmail" dir="ltr" style="text-align:center;opacity:.7">' + esc(RECOV.email) + '</p>' +
+      '<label class="fld"><span>' + T('auth.reset.new') + '</span><input name="np" type="password" dir="ltr" autocomplete="new-password"></label>' +
+      '<label class="fld"><span>' + T('auth.pw2') + '</span><input name="np2" type="password" dir="ltr" autocomplete="new-password"></label>' +
+      '<p class="err" id="recovErr" role="alert"></p>' +
+      '<button class="btn big" type="submit">' + T('auth.reset.save') + '</button>';
+    ['#authform', '#reqform', '#forgotform'].forEach(function (s) { var n = $(s); if (n) n.hidden = true; });
+    var anchor = authAnchor(card);
+    if (anchor) card.insertBefore(f, anchor); else card.appendChild(f);
+    [].forEach.call(f.querySelectorAll('input[type=password]'), addEye);
+    f.onsubmit = async function (e) {
+      e.preventDefault();
+      var p1 = f.np.value, p2 = f.np2.value, err = document.getElementById('recovErr');
+      err.textContent = '';
+      if (!p1 || !p2) { err.textContent = T('auth.fill'); return; }
+      if (p1 !== p2) { err.textContent = T('auth.mismatch'); return; }
+      if (p1.length < 8) { err.textContent = T('auth.short8'); return; }
+      var go = f.querySelector('button[type=submit]'); if (go) go.disabled = true;
+      try {
+        await Store.setPassword(RECOV.token, p1);
+        RECOV.done = true; RECOV.token = ''; recovStash('');
+        var back = $('#authform');
+        f.innerHTML = '<p class="sub" style="color:#1B7A3A">' + T('auth.reset.ok') + '</p>' +
+          '<button class="btn big" type="button" id="recovback">' + T('auth.reset.back') + '</button>';
+        var rb = document.getElementById('recovback');
+        rb.onclick = function () {
+          f.hidden = true;
+          if (back) { back.hidden = false; if (RECOV.email) { try { back.email.value = RECOV.email; } catch (e1) {} } try { back.password.focus(); } catch (e2) {} }
+          chrome();
+        };
+        try { rb.focus(); } catch (e3) {}
+      } catch (x) {
+        if (go) go.disabled = false;
+        var m = String((x && x.message) || x);
+        err.textContent = /expired|invalid|jwt|token/i.test(m) ? T('auth.reset.expired') : /password|weak|characters/i.test(m) ? T('auth.reset.bad') : failMsg(x);
+      }
+    };
+    return true;
+  }
+
+  async function openRecovery() {
+    /* a reset link outranks whatever this device was holding: the login screen, not the app */
+    if (Store.inDemo()) { try { Store.exitDemo(); } catch (e0) {} }
+    try { $('#app').hidden = true; } catch (e) {}
+    var au = $('#auth'); if (au) au.hidden = false;
+    var card = document.querySelector('#auth .authcard'); if (!card) return;
+    buildForgotForm(card);
+    if (!buildRecoverForm()) return;
+    var err = document.getElementById('recovErr');
+    if (err) err.textContent = T('auth.reset.check');
+    try {
+      var u = await Store.recoveryUser(RECOV.token);
+      RECOV.email = (u && u.email) || '';
+      var ml = document.getElementById('recovmail'); if (ml) ml.textContent = RECOV.email;
+      if (err) err.textContent = '';
+      var first = document.querySelector('#recoverform input[name=np]'); if (first) { try { first.focus(); } catch (e) {} }
+    } catch (x) {
+      /* the link is dead: back to the forgot form with the reason, so a new link is one tap away */
+      RECOV.token = ''; recovStash('');
+      var f = document.getElementById('recoverform'); if (f) f.remove();
+      showForgotOpen(T('auth.reset.expired'));
+    }
+  }
+
+  function buildAuthExtras() {
+    buildAuthHelp();
+    [].forEach.call(document.querySelectorAll('#authform input[type=password], #reqform input[type=password], #forgotform input[type=password], #recoverform input[type=password]'), addEye);
+    var card = document.querySelector('#auth .authcard'); if (!card) return;
+    buildForgotForm(card);
+  }
+  buildAuthExtras();
+  /* the return trip is read before the first render, so a saved session never wins over the link */
+  (function recoveryBoot() {
+    var r = recoveryFromUrl();
+    var tok = r.token || recovStashed();
+    var dead = !!r.err || !!r.code;   /* an error fragment, or a PKCE code this app cannot exchange */
+    if (!tok && !dead) return;
+    RECOV.blocking = true;
+    if (tok) { RECOV.token = tok; recovStash(tok); }
+    scrubUrl();
+    /* this device is being handed to whoever owns the mailbox: drop any saved session first */
+    try { Store.forgetLocal(); } catch (e) {}
+    var card = document.querySelector('#auth .authcard'); if (!card) return;
+    buildForgotForm(card);
+    if (!tok) { showForgotOpen(T('auth.reset.expired')); return; }
+    openRecovery();
+  })();
+
   /* ---------- new account request (goes to the admins; active only after approval) ---------- */
-  var reqRole = 'employee';
+  var reqRole = 'employee';   /* the applicant never picks a role; an admin sets it after approving */
   $('#newaccbtn').onclick = function () { $('#authform').hidden = true; $('#reqform').hidden = false; $('#reqerr').textContent = ''; $('#reqok').textContent = ''; chrome(); };
   $('#reqback').onclick = function () { $('#reqform').hidden = true; $('#authform').hidden = false; };
-  $('#reqrole').onclick = function (e) { var b = e.target.closest('[data-r]'); if (!b) return; reqRole = b.dataset.r; [].forEach.call($('#reqrole').children, function (x) { x.classList.toggle('on', x === b); }); };
+  /* the role chips are gone from the request form: a request is always an employee request */
+  if ($('#reqrole')) $('#reqrole').onclick = null;
   $('#reqform').onsubmit = async function (e) {
-    e.preventDefault(); var fm = e.target, em = fm.remail.value.trim(), p1 = fm.rpw.value, p2 = fm.rpw2.value, err = $('#reqerr'), ok = $('#reqok');
+    e.preventDefault(); var fm = e.target, nm = String(fm.rname.value || '').replace(/\s+/g, ' ').trim(), em = fm.remail.value.trim(), p1 = fm.rpw.value, p2 = fm.rpw2.value, err = $('#reqerr'), ok = $('#reqok');
     err.textContent = ''; ok.textContent = '';
-    if (!em || !p1 || !p2) { err.textContent = T('auth.fill'); return; }
-    if (p1 !== p2) { err.textContent = T('auth.mismatch'); return; }
-    if (p1.length < 8) { err.textContent = T('auth.short8'); return; }
+    if (!nm) { badFields([fm.rname], T('auth.name.req')); return; }
+    if (!em || !p1 || !p2) { badFields([fm.remail, fm.rpw, fm.rpw2], T('auth.fill')); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { badFields([fm.remail], L('That email does not look right.', 'الإيميل ده مش مظبوط.')); return; }
+    if (p1 !== p2) { badFields([fm.rpw2], T('auth.mismatch')); return; }
+    if (p1.length < 8) { badFields([fm.rpw], T('auth.short8')); return; }
     var btn = $('#reqgo'); btn.disabled = true;
-    try { await Store.requestAccount(em, p1, reqRole); fm.reset(); ok.textContent = T('auth.req.sent'); }
+    try { await Store.requestAccount(em, p1, 'employee', nm); fm.reset(); ok.textContent = T('auth.req.sent'); }
     catch (x) { var m = String(x && x.message || x);
       err.textContent = m === 'account_exists' ? T('auth.exists') : m === 'already_pending' ? T('auth.pending') : m === 'short_password' ? T('auth.short8') : T('auth.err'); }
     btn.disabled = false;
   };
-  async function logout() { syncPushToken(true); document.body.classList.remove('intro'); Store.realtime.stop(); try { localStorage.removeItem('crm.entered'); } catch (e) {} await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; chrome(); }
+  /* v143: nothing from the last session survives a logout: the open sheet, the loaded tables, the points cache */
+  function clearSession() {
+    try { closeSheet(); } catch (e) {}
+    try { closeMenu(); } catch (e) {}
+    try { $('#sheetin').innerHTML = ''; } catch (e) {}
+    try { Object.keys(D).forEach(function (k) { D[k] = []; }); } catch (e) {}
+    profiles = [];
+    try { PTS = { month: null, at: 0, me: null, board: [], ledger: [], summary: [], rules: [], entries: [], settings: null, busy: false, err: '' }; } catch (e) {}
+    try { Object.keys(NSEEN).forEach(function (k) { delete NSEEN[k]; }); } catch (e) {}
+  }
+  /* v144: the way out leaves nothing behind, the typed login included. The form used to keep the
+     last person's email and password, and the eye button on it would show them again. */
+  function clearAuthForms() {
+    ['#authform', '#reqform', '#recoverform'].forEach(function (sel) {
+      var f = $(sel); if (!f) return;
+      try { f.reset(); } catch (e) {}
+      [].forEach.call(f.querySelectorAll('input'), function (i) { try { i.value = ''; i.classList.remove('bad'); i.removeAttribute('aria-invalid'); } catch (e) {} });
+    });
+    var er = $('#autherr'); if (er) er.textContent = '';
+  }
+  async function logout() { syncPushToken(true); document.body.classList.remove('intro'); Store.realtime.stop(); try { localStorage.removeItem('crm.entered'); } catch (e) {} await Store.signOut(); me = null; inPanel = false; document.body.classList.remove('inpanel'); clearSession(); $('#stage').innerHTML = ''; $('#app').hidden = true; $('#auth').hidden = false; try { clearAuthForms(); } catch (e) {} chrome(); try { document.dispatchEvent(new CustomEvent('crm:session')); } catch (e) {} }
 
   /* ---------- first-open gate: notifications + microphone (it can never block the way in) ---------- */
   var gateDenied = {}, GATE_WAIT = 1200;
@@ -1817,8 +2726,8 @@ V.attend = function () {
   async function enter() {
     var gateDone = false; try { gateDone = localStorage.getItem('crm.gate') === '1'; } catch (e) {}
     if (Store.mode === 'live' && !gateDone) await gateRun();
-    try { localStorage.setItem('crm.entered', '1'); } catch (e) {}
-    $('#auth').hidden = true; $('#app').hidden = false; cur = 0; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = '';
+    try { if (!Store.inDemo()) localStorage.setItem('crm.entered', '1'); } catch (e) {}
+    $('#auth').hidden = true; $('#app').hidden = false; var ow = $('#owl'); if (ow && !ow.getAttribute('src') && ow.getAttribute('data-src')) ow.src = ow.getAttribute('data-src'); cur = 0; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = '';
     me = Store.me() || me; await load(); me = (profiles.filter(function (p) { return p.id === me.id; })[0]) || me; chrome(); syncPushToken(false);
     if (me && me.role === 'admin') { if (ORDER.indexOf('staff') < 0) ORDER.push('staff'); if (DIALORD.indexOf('staff') < 0) DIALORD.push('staff'); }
     var items = DIALORD.map(function (id) { return { id: id, label: function () { return T(id); }, sub: function () { return id === 'home' ? '' : id === 'me' ? T('profile') : T('dial.tap'); } }; });
@@ -1838,17 +2747,16 @@ V.attend = function () {
       var soon = function () { clearTimeout(deb); deb = setTimeout(pull, 350); };
       Store.realtime.start(soon);
       if (!enter.rt) { enter.rt = 1;
-        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && me) { Store.realtime.ensure(); soon(); } });
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && me) { Store.realtime.ensure(); if (!Store.realtime.connected()) soon(); } });
         window.addEventListener('online', function () { Store.realtime.ensure(); soon(); });
         setInterval(function () { if (me && document.visibilityState === 'visible') { if (dirty && !sheetOpen) soon(); else if (!Store.realtime.connected()) soon(); } }, 60000);
       }
     }
     if (Store.mode === 'live' && !enter.poll) enter.poll = setInterval(function () {
       if (!me || document.visibilityState !== 'visible') return;
-      Store.list('notifications').then(function (rows) {
-        var now = rows.filter(function (n) { return n.user_id === me.id && !n.read; }), had = unread().length;
+      Store.unreadNotifs(me.id).then(function (rows) {
+        var now = rows || [], had = unread().length;
         if (now.length > had) { load().then(function () { bell(); var n = unread()[0]; if (n) toast(notifText(n)); if (!sheetOpen && !(inPanel && ORDER[cur] === 'chat' && !isAdm())) render(0); else chatPaint(); }); }
-        else { D.notifications = rows; bell(); }
       }).catch(function () {});
     }, 20000);
     $('#dialhint').textContent = T('dial.hint'); dset(DI(0)); buildMenu(); startIntro(); setTimeout(function () { $('#dialhint').textContent = ''; }, 6000);
@@ -1858,13 +2766,21 @@ V.attend = function () {
   (async function () {
     chrome();
     var chosen = false, hasTok = false;
-    try { chosen = localStorage.getItem('crm.entered') === '1'; } catch (e) {}
-    try { hasTok = !!localStorage.getItem('crm.tok'); } catch (e) {}
-    /* a saved session always wins: the login screen only shows when there is no session left */
-    if (chosen || hasTok) { try { me = await Store.session(); } catch (e) { me = null; } }
-    if (me) { try { localStorage.setItem('crm.entered', '1'); } catch (e) {} }
+    if (Store.inDemo()) {
+      /* the demo is sticky: reopen it without touching the backend, and never restore a real session.
+         A password-recovery link is the one thing that outranks it. */
+      if (!RECOV.blocking) { try { me = await Store.demoSeed(); } catch (e) { me = null; } }
+    } else {
+      try { chosen = localStorage.getItem('crm.entered') === '1'; } catch (e) {}
+      try { hasTok = !!localStorage.getItem('crm.tok'); } catch (e) {}
+      /* a saved session always wins: the login screen only shows when there is no session left */
+      if (chosen || hasTok) { try { me = await Store.session(); } catch (e) { me = null; } }
+      if (me) { try { localStorage.setItem('crm.entered', '1'); } catch (e) {} }
+    }
     $('#boot').style.transition = 'opacity .4s'; 
-    setTimeout(function () { var b = $('#boot'); if (b) { b.style.opacity = 0; setTimeout(function () { try { b.remove(); } catch (e) {} }, 450); } }, 8000);
+    var bootOff = false;
+    function dropBoot() { if (bootOff) return; bootOff = true; var b = $('#boot'); if (b) { b.style.opacity = 0; setTimeout(function () { try { b.remove(); } catch (e) {} }, 450); } }
+    setTimeout(dropBoot, 900);   /* the owl is a splash, not a wall: the form shows within a second even on a slow network */
     if (me) { try { await enter(); } catch (e) { $('#auth').hidden = false; } } else { $('#auth').hidden = false; }
     $('#boot').style.opacity = 0; setTimeout(function () { $('#boot').remove(); }, 450);
     var av = $('#appver'); if (av) av.textContent = 'v' + BUILD;

@@ -4,10 +4,16 @@
 (function () {
   'use strict';
   var CFG = window.CRM_CONFIG || {};
-  var liveCfg = !!(CFG.supabaseUrl && CFG.supabaseKey), live = liveCfg, dm = false;
+  var liveCfg = !!(CFG.supabaseUrl && CFG.supabaseKey);
   var realLS = window.localStorage, LS = realLS;
+  /* Demo mode is sticky and never talks to the backend: the flag lives in the real storage,
+     so a reload comes back into the demo instead of a live login screen. */
+  function demoFlag() { try { return realLS.getItem('crm.demo') === '1'; } catch (e) { return false; } }
+  function setDemoFlag(on) { try { if (on) realLS.setItem('crm.demo', '1'); else realLS.removeItem('crm.demo'); } catch (e) {} }
+  var dm = demoFlag(), live = liveCfg && !dm;
   /* in-memory stand-in for localStorage: the tryout demo never touches saved data or the real session */
   function memLS() { var d = {}; return { getItem: function (k) { return Object.prototype.hasOwnProperty.call(d, k) ? d[k] : null; }, setItem: function (k, v) { d[k] = String(v); }, removeItem: function (k) { delete d[k]; }, key: function (i) { return Object.keys(d)[i] || null; }, get length() { return Object.keys(d).length; } }; }
+  if (dm) LS = memLS();   /* demo: nothing is read from or written to the real storage */
   var TABLES = ['client_materials', 'attendance_required', 'chat_messages', 'tasks', 'task_comments', 'leaves', 'resignations', 'clients', 'attendance', 'notifications', 'decisions', 'task_ack', 'stars', 'broadcasts', 'expenses', 'assets', 'client_members', 'client_notes', 'invoices', 'retainers', 'time_entries', 'content_items', 'meeting_notes', 'payroll'];
   var me = null; // current profile {id,email,name,role}
 
@@ -65,9 +71,10 @@
       var users = demo.users(), ex = users.filter(function (u) { return u.email === 'demo@shadows.local'; })[0];
       if (ex) { jset('crm.session', ex.id); me = pub(ex); return me; }
       var boss = { id: uid(), email: 'demo@shadows.local', pw: 'demo', name: SL('Demo Admin', 'مدير تجريبي'), role: 'admin', created_at: now() };
+      var mgr = { id: uid(), email: 'manager@shadows.local', pw: 'demo', name: SL('Demo Manager', 'مدير فريق تجريبي'), role: 'manager', created_at: now() };
       var a = { id: uid(), email: 'sara@shadows.local', pw: 'demo', name: SL('Sara', 'سارة'), role: 'employee', created_at: now() };
       var b = { id: uid(), email: 'omar@shadows.local', pw: 'demo', name: SL('Omar', 'عمر'), role: 'employee', created_at: now() };
-      users.push(boss, a, b); demo.saveUsers(users);
+      users.push(boss, mgr, a, b); demo.saveUsers(users);
       var d = function (n) { return new Date(Date.now() + n * 864e5).toISOString().slice(0, 10); };
       var ago = function (n) { return new Date(Date.now() - n * 864e5).toISOString(); };
       demo.saveT('tasks', [
@@ -123,6 +130,27 @@
         us.forEach(function (u) { if (u.email === 'sara@shadows.local') u.team = 'production'; if (u.email === 'omar@shadows.local') u.team = 'editing'; });
         var nada = nm('Nada', 'ندى', 'nada@shadows.local', 'design'), karim = nm('Karim', 'كريم', 'karim@shadows.local', 'editing'), hana = nm('Hana', 'هنا', 'hana@shadows.local', 'social');
         demo.saveUsers(us);
+        /* v141: the groups, each with its leader, so the group table and the leader route have data */
+        var byMail = function (m) { return us.filter(function (u) { return u.email === m; })[0] || {}; };
+        /* v142: one specialism each; the admin has none yet, so the empty state shows too */
+        var SP = { 'sara@shadows.local': 'sp-shoot', 'omar@shadows.local': 'sp-edit', 'nada@shadows.local': 'sp-design', 'karim@shadows.local': 'sp-edit', 'hana@shadows.local': 'sp-social' };
+        us.forEach(function (u) { if (SP[u.email]) u.specialism_id = SP[u.email]; });
+        demo.saveUsers(us);
+        demo.saveT('specialisms', [
+          { id: 'sp-edit', name: SL('Editing', 'مونتاج'), created_at: ago(95) },
+          { id: 'sp-design', name: SL('Design', 'تصميم'), created_at: ago(95) },
+          { id: 'sp-shoot', name: SL('Shooting', 'تصوير'), created_at: ago(95) },
+          { id: 'sp-copy', name: SL('Copywriting', 'كتابة'), created_at: ago(95) },
+          { id: 'sp-social', name: SL('Social media', 'سوشيال ميديا'), created_at: ago(95) },
+          { id: 'sp-dev', name: SL('Development', 'تطوير'), created_at: ago(95) },
+          { id: 'sp-pm', name: SL('Project management', 'إدارة مشاريع'), created_at: ago(95) }
+        ]);
+        demo.saveT('teams', [
+          { id: 'production', name: SL('Production', 'الإنتاج'), leader_id: byMail('sara@shadows.local').id || null, created_at: ago(90) },
+          { id: 'editing', name: SL('Editing', 'المونتاج'), leader_id: byMail('omar@shadows.local').id || null, created_at: ago(90) },
+          { id: 'design', name: SL('Design', 'التصميم'), leader_id: nada.id, created_at: ago(90) },
+          { id: 'social', name: SL('Social media', 'السوشيال ميديا'), leader_id: null, created_at: ago(90) }
+        ]);
         var sara = us.filter(function (u) { return u.email === 'sara@shadows.local'; })[0], omar = us.filter(function (u) { return u.email === 'omar@shadows.local'; })[0];
         var cs = demo.t('clients');
         var zahra = { id: uid(), created_by: boss.id, name: SL('Zahra Dental', 'عيادات زهرة'), contact: SL('Dr. Zahra', 'د. زهرة'), phone: '+201000000003', email: '', status: 'active', notes: SL('Weekly social posts and a Ramadan campaign.', 'بوستات أسبوعية وحملة رمضان.'), created_at: ago(20) };
@@ -168,6 +196,9 @@
         demo.saveT('attendance_required', req);
         staff.forEach(function (u, n) {
           days.forEach(function (day, j) {
+            /* v145: the first employee is left unchecked today, so a reviewer can try the button
+               itself instead of only ever seeing the settled state */
+            if (n === 0 && j === days.length - 1) return;
             var x = (j + n * 3) % 13;
             if (x === 0) return;                                     /* absent */
             var hhmm = x === 1 ? '09:22' : x === 2 ? '09:09' : '08:5' + (n % 5);   /* past the grace / inside it / on time */
@@ -186,19 +217,29 @@
         /* every task in the demo carries a value and a duration, so the card shows what it is worth */
         var allT = demo.t('tasks');
         allT.forEach(function (t, n) { if (t.points_value == null) t.points_value = [5, 8, 6, 10, 7][n % 5]; if (t.estimate_value == null && t.due_date) { t.estimate_value = 3 + (n % 4); t.estimate_unit = 'days'; } });
+        /* v141: the open ones carry a work type and its delivery checklist, so the gate is visible */
+        var WT = ['reel', 'design', 'shoot'];
+        allT.forEach(function (t, n) {
+          if (t.status === 'done' || t.work_type) return;
+          var wt = WT[n % 3], steps = (window.CRM_DELIV && window.CRM_DELIV[wt]) || [];
+          t.work_type = wt;
+          t.checklist = (t.checklist || []).concat(steps.map(function (x) { return { t: SL(x[1], x[0]), d: false, g: true }; }));
+        });
         demo.saveT('tasks', allT);
         var thisMonth = new Date().toISOString().slice(0, 7);
         demo.saveT('point_entries', [
           { id: uid(), user_id: staff[0].id, points: 10, kind: 'suggestion', reason: SL('Suggested the Ramadan angle the client took', 'اقترحت فكرة حملة رمضان اللي العميل وافق عليها'), month: thisMonth, created_by: boss.id, created_at: ago(3) },
           { id: uid(), user_id: staff[2].id, points: 10, kind: 'suggestion', reason: SL('Caught the delivery mistake before the client did', 'لحقت غلطة التسليم قبل العميل'), month: thisMonth, created_by: boss.id, created_at: ago(6) },
-          { id: uid(), user_id: staff[1].id, points: -5, kind: 'manual', reason: SL('Left the studio unlocked after a late shoot', 'ساب الاستوديو مفتوح بعد تصوير متأخر'), month: thisMonth, created_by: boss.id, created_at: ago(4) }
+          { id: uid(), user_id: staff[1].id, points: -5, kind: 'manual', category: 'execution', reason: SL('Left the studio unlocked after a late shoot', 'ساب الاستوديو مفتوح بعد تصوير متأخر'), month: thisMonth, created_by: boss.id, created_at: ago(4) },
+          { id: uid(), user_id: staff[2].id, points: 15, kind: 'manual', category: 'development', reason: SL('Learned colour grading on his own and graded the gym promo', 'اتعلم الكولور جريدينج لوحده وعمل بيه إعلان الجيم'), month: thisMonth, created_by: boss.id, created_at: ago(2) },
+          { id: uid(), user_id: staff[0].id, points: 12, kind: 'manual', category: 'development', reason: SL('Taught the new hire the lighting setup', 'درّب الجديد على الإضاءة'), month: thisMonth, created_by: boss.id, created_at: ago(5) }
         ]);
         demoPoints.settings(); demoPoints.rules();
       })();
       jset('crm.session', boss.id); me = pub(boss); return me;
     }
   };
-  function pub(u) { return { id: u.id, email: u.email, name: u.name, role: u.role, team: u.team || '', job_title: u.job_title || null, disabled_at: u.disabled_at || null }; }
+  function pub(u) { return { id: u.id, email: u.email, name: u.name, role: u.role, team: u.team || '', job_title: u.job_title || null, specialism: u.specialism || null, specialism_id: u.specialism_id || null, disabled_at: u.disabled_at || null }; }
 
   /* ---------------- POINTS: demo engine ---------------- */
   /* The same rules the server applies in sql/round20.sql, over the demo data on this device:
@@ -215,11 +256,12 @@
     { name: 'Task اتأخر بعد السماح', event: 'task_late_grace', points: -5 },
     { name: 'اقتراح مفيد اتقبل', event: 'suggestion', points: 10 }
   ];
-  var PTS_SETTINGS = { att_grace_minutes: 15, task_grace_hours: 24, threshold: 1000, review_months: 2 };
+  var PTS_SETTINGS = { att_grace_minutes: 15, task_grace_hours: 24, threshold: 0, review_months: 2 };
   function dCairoDay(iso) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)); } catch (e) { return String(iso).slice(0, 10); } }
   function dCairoMins(iso) { try { var p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)).split(':'); return (+p[0]) * 60 + (+p[1]); } catch (e) { var d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); } }
   function dHmMins(t) { var p = String(t || '00:00').split(':'); return (+p[0]) * 60 + (+p[1]); }
   function dShiftMonth(m, n) { var p = m.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1 + n, 1)).toISOString().slice(0, 7); }
+  function dAddDays(day, n) { return new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) + n * 864e5).toISOString().slice(0, 10); }
   /* when a task is due: the duration the admin typed counted from the moment it was created, or the
      date it already had. Same rule as the trigger in sql/round20.sql. */
   function dTaskDeadline(t) {
@@ -304,10 +346,37 @@
         rows.push({ user_id: t.assigned_to, ev: ev, pts: ev === 'task_on_time' ? val : ev === 'task_late' ? 0 : -val, ts: at, ref: t.id, note: t.title, actor: null });
       });
       demoPoints.entries().filter(function (e) { return e.month === m; }).forEach(function (e) {
-        rows.push({ user_id: e.user_id, ev: e.kind === 'suggestion' ? 'suggestion' : 'manual', pts: Number(e.points), ts: e.created_at, ref: e.id, note: e.reason, actor: e.created_by });
+        rows.push({ user_id: e.user_id, ev: e.kind === 'suggestion' ? 'suggestion' : 'manual', pts: Number(e.points), ts: e.created_at, ref: e.id, note: e.reason, actor: e.created_by,
+          cat: e.category || (e.kind === 'suggestion' ? 'development' : 'execution') });
       });
       PTS_CACHE[m] = rows;
       return rows;
+    },
+    /* points per person per 7-day window, newest window first in the list but oldest first in the
+       array: the same shape sql/round22.sql returns, so the trend and the weekly star read the
+       same data in demo and in the real database */
+    weeks: function (lastStart, n) {
+      var out = [], k, j, s, days, months, tot, dev, catOf = {};
+      demoPoints.entries().forEach(function (e) { catOf[e.id] = e.category || (e.kind === 'suggestion' ? 'development' : 'execution'); });
+      n = Math.max(1, Math.min(Number(n) || 8, 26));
+      for (k = n - 1; k >= 0; k--) {
+        s = dAddDays(lastStart, -7 * k); days = {}; months = {}; tot = {}; dev = {};
+        for (j = 0; j < 7; j++) days[dAddDays(s, j)] = 1;
+        Object.keys(days).forEach(function (d) { months[d.slice(0, 7)] = 1; });
+        Object.keys(months).forEach(function (m) {
+          demoPoints.calc(m).forEach(function (r) {
+            var d = dCairoDay(r.ts); if (!days[d]) return;
+            var v = Number(r.pts || 0);
+            tot[r.user_id] = (tot[r.user_id] || 0) + v;
+            if (r.ev === 'suggestion' || catOf[r.ref] === 'development') dev[r.user_id] = (dev[r.user_id] || 0) + v;
+          });
+        });
+        Object.keys(tot).forEach(function (uid) { out.push({ wk: s, user_id: uid, pts: tot[uid], dev_pts: dev[uid] || 0 }); });
+      }
+      return out;
+    },
+    week: function (start) {
+      return demoPoints.weeks(start, 1).map(function (r) { return { user_id: r.user_id, pts: r.pts, dev_pts: r.dev_pts || 0 }; });
     },
     total: function (u, m) { return demoPoints.calc(m).filter(function (r) { return r.user_id === u; }).reduce(function (s, r) { return s + Number(r.pts || 0); }, 0); },
     ledger: function (u, m) { return demoPoints.calc(m).filter(function (r) { return r.user_id === u; }).sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)); }); },
@@ -380,7 +449,15 @@
     setTok(await r.json()); return true;
   }
   function setTok(j) { tok = { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000 - 60000, uid: j.user && j.user.id || (tok && tok.uid) }; jset('crm.tok', tok); if (RT && RT.ok) rtSend('realtime:crm', 'access_token', { access_token: tok.access }); }
+  async function authCall(path, method, body, bearer) {
+    var h = { apikey: CFG.supabaseKey, 'Content-Type': 'application/json', Authorization: 'Bearer ' + (bearer || CFG.supabaseKey) };
+    var r = await fetch(base + path, { method: method || 'POST', headers: h, body: body ? JSON.stringify(body) : undefined });
+    var txt = await r.text(), j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) {}
+    if (!r.ok) { var m = (j && (j.msg || j.message || j.error_description || j.error)) || ('HTTP ' + r.status); var e = new Error(m); e.status = r.status; throw e; }
+    return j;
+  }
   async function api(path, opt) {
+    if (dm) throw new Error('demo');   /* demo mode has no backend: every call stops here */
     if (tok && Date.now() > tok.exp) await refresh();
     var r = await fetch(base + path, { method: opt.method || 'GET', headers: hdr(opt.headers || {}), body: opt.body ? JSON.stringify(opt.body) : undefined });
     if (r.status === 401 && await refresh()) r = await fetch(base + path, { method: opt.method || 'GET', headers: hdr(opt.headers || {}), body: opt.body ? JSON.stringify(opt.body) : undefined });
@@ -389,7 +466,9 @@
     return j;
   }
   var BUCKET = 'client-materials';
+  var specCol = null;   /* null = not asked yet; true once profiles carry specialism_id */
   async function stFetch(path, opt) {
+    if (dm) throw new Error('demo');   /* demo mode has no backend: every call stops here */
     if (tok && Date.now() > tok.exp) await refresh();
     var h = { apikey: CFG.supabaseKey, Authorization: 'Bearer ' + (tok ? tok.access : CFG.supabaseKey) };
     for (var k in (opt.headers || {})) h[k] = opt.headers[k];
@@ -425,8 +504,14 @@
       me = rows[0] ? { id: rows[0].id, email: rows[0].email, name: rows[0].name, role: rows[0].role, team: rows[0].team || '' } : { id: u.id, email: u.email, name: u.email, role: 'employee' };
       return me;
     },
-    profiles: async function () { return api('/rest/v1/profiles?select=id,email,name,job_title,role,team,disabled_at&order=created_at.asc', {}); },
+    profiles: async function () {
+      var cols = 'id,email,name,job_title,role,team,disabled_at';
+      if (specCol === null) { try { await api('/rest/v1/profiles?select=specialism_id&limit=1', {}); specCol = true; } catch (e) { specCol = false; } }
+      if (specCol) cols += ',specialism_id,specialism';
+      return api('/rest/v1/profiles?select=' + cols + '&order=created_at.asc', {});
+    },
     list: async function (t) { return api('/rest/v1/' + t + '?select=*&order=created_at.desc&limit=1000', {}); },
+    unreadNotifs: async function (uid) { if (live) return api('/rest/v1/notifications?user_id=eq.' + encodeURIComponent(uid) + '&read=eq.false&select=id,kind,ref,subject,actor,created_at&order=created_at.desc&limit=50', {}); return Promise.resolve(demo.t('notifications').filter(function (n) { return n.user_id === uid && !n.read; })); },
     insert: async function (t, row) { var j = await api('/rest/v1/' + t, { method: 'POST', body: row, headers: { Prefer: 'return=representation' } }); return j[0]; },
     noteSave: async function (rows) { await api('/rest/v1/notifications', { method: 'POST', body: rows, headers: { Prefer: 'return=minimal' } }); },
     update: async function (t, id, patch) { var j = await api('/rest/v1/' + t + '?id=eq.' + id, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } }); return j[0]; },
@@ -456,7 +541,7 @@
   var RT = { ws: null, ok: false, ref: 0, hb: null, retry: 0, cb: null, stopped: true, timer: null };
   function rtSend(topic, ev, pl) { try { RT.ws.send(JSON.stringify({ topic: topic, event: ev, payload: pl, ref: String(++RT.ref) })); } catch (e) {} }
   function rtOpen() {
-    if (!live || RT.stopped || !tok) return;
+    if (dm || !live || RT.stopped || !tok) return;   /* the demo opens no socket */
     try { RT.ws = new WebSocket(base.replace(/^http/, 'ws') + '/realtime/v1/websocket?apikey=' + encodeURIComponent(CFG.supabaseKey) + '&vsn=1.0.0'); } catch (e) { return; }
     var ws = RT.ws;
     ws.onopen = function () {
@@ -514,11 +599,27 @@
     },
     session: async function () { return live ? remote.session() : demo.session(); },
     forgetLocal: function () { me = null; tok = null; try { LS.removeItem('crm.tok'); LS.removeItem('crm.entered'); } catch (e) {} },
-    signOut: async function () { me = null; if (dm) { dm = false; live = liveCfg; LS = realLS; Store.mode = live ? 'live' : 'demo'; return; } if (live) { try { await api('/auth/v1/logout', { method: 'POST' }); } catch (e) {} tok = null; LS.removeItem('crm.tok'); } else LS.removeItem('crm.session'); },
+    signOut: async function () {
+      me = null;
+      /* the demo has no server session: leaving the demo account keeps the demo on */
+      if (dm) { try { LS.removeItem('crm.session'); } catch (e) {} Store.mode = 'demo'; return; }
+      if (live) { try { await api('/auth/v1/logout', { method: 'POST' }); } catch (e) {} tok = null; LS.removeItem('crm.tok'); } else LS.removeItem('crm.session');
+    },
+    /* the only way out of the demo: clear the flag, then the page reloads to the real login */
+    exitDemo: function () {
+      dm = false; setDemoFlag(false); live = liveCfg; LS = realLS; Store.mode = live ? 'live' : 'demo'; me = null;
+      try { realLS.removeItem('crm.entered'); } catch (e) {}
+    },
     demoSeed: async function () {
-      if (liveCfg && !dm) { RT.stopped = true; try { Store.realtime.stop(); } catch (e) {} dm = true; live = false; LS = memLS(); Store.mode = 'demo'; }
+      if (!dm) {
+        RT.stopped = true; try { Store.realtime.stop(); } catch (e) {}
+        dm = true; live = false; setDemoFlag(true);
+        if (LS === realLS) LS = memLS();
+      }
+      Store.mode = 'demo';
       return demo.seed();
     },
+    unreadNotifs: function (uid) { if (live) return remote.unreadNotifs(uid); return Promise.resolve(demo.t('notifications').filter(function (n) { return n.user_id === uid && !n.read; })); },
     inDemo: function () { return dm; },
     profiles: async function () { return live ? remote.profiles() : demo.profiles(); },
     list: async function (t) {
@@ -538,7 +639,10 @@
     },
     insert: async function (t, row) {
       row = Object.assign({}, row);
-      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'chat_messages', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll', 'attendance_required', 'teams', 'staff_notes', 'point_rules', 'point_entries'].indexOf(t) < 0) row.user_id = me.id;
+      /* v145: the check-in moment is the server's. The table stamps it with now() on insert; this
+         drops anything a caller tries to send for it, so a device clock can never land in the record. */
+      if (t === 'attendance') { delete row.check_in; delete row.check_out; delete row.created_at; }
+      if (t === 'clients' || t === 'tasks') row.created_by = me.id; else if (['notifications', 'chat_messages', 'decisions', 'stars', 'broadcasts', 'client_members', 'retainers', 'payroll', 'attendance_required', 'teams', 'staff_notes', 'dev_notes', 'point_rules', 'point_entries'].indexOf(t) < 0) row.user_id = me.id;
       if (live) return remote.insert(t, row);
       row.id = uid(); row.created_at = now(); if (t === 'tasks') { row.updated_at = row.created_at; row.due_date = dDueDateOf(row); } if (t === 'attendance') { row.check_in = row.created_at; row.check_out = null; }
       var rows = demo.t(t); rows.push(row); demo.saveT(t, rows); return row;
@@ -555,6 +659,24 @@
     },
     clearAvailable: async function () { return live ? remote.clearAvailable() : true; },
     probeCol: async function (t, col) { return live ? remote.probeCol(t, col) : true; },
+    /* password recovery: Supabase sends the email, the link comes back with a recovery token */
+    sendReset: async function (email) {
+      if (!live) return true;   /* demo: there is no mailbox behind it */
+      /* the link must come back to this app, not to the bare Site URL, so the token lands on the form */
+      var back = '';
+      try { back = location.origin + location.pathname; } catch (e) {}
+      var body = { email: email };
+      if (back && /^https?:\/\//.test(back)) body.redirect_to = back;
+      return authCall('/auth/v1/recover', 'POST', body);
+    },
+    /* the recovery token from the link is a real session token: check it and read whose it is */
+    recoveryUser: async function (token) {
+      if (!live) return null;
+      return authCall('/auth/v1/user', 'GET', null, token);
+    },
+    setPassword: async function (token, pw) {
+      return authCall('/auth/v1/user', 'PUT', { password: pw }, token);
+    },
     rpc: async function (fn, body) {
       if (live) return remote.rpc(fn, body);
       if (fn === 'admin_create_account') {
@@ -584,9 +706,21 @@
     },
     pushSave: function (token) { return live ? remote.pushSave(token) : Promise.resolve(); },
     pushDrop: function (token) { return live ? remote.pushDrop(token) : Promise.resolve(); },
-    requestAccount: async function (email, password, role) {
+    requestAccount: async function (email, password, role, name) {
       if (!live) return;   // demo mode: nothing to request
-      return api('/rest/v1/rpc/request_account', { method: 'POST', body: { p_email: email, p_password: password, p_role: role } });
+      var body = { p_email: email, p_password: password, p_role: role };
+      var nm = String(name == null ? '' : name).trim();
+      if (nm) body.p_name = nm;
+      try { return await api('/rest/v1/rpc/request_account', { method: 'POST', body: body }); }
+      catch (x) {
+        /* the SQL that adds p_name may not have run yet: the request still goes through without it,
+           so the form never breaks between the deploy and the SQL */
+        if (nm && (x.status === 404 || /PGRST202|could not find the function|does not exist/i.test(String(x.message)))) {
+          delete body.p_name;
+          return api('/rest/v1/rpc/request_account', { method: 'POST', body: body });
+        }
+        throw x;
+      }
     },
     accountRequestStatus: async function (email) {
       if (!live) return 'none';
@@ -622,7 +756,9 @@
       board: function (m) { return live ? remote.rpc('points_board', { p_month: m }).then(function (r) { return r || []; }) : Promise.resolve(demoPoints.board(m)); },
       me: function (m) { return live ? remote.rpc('points_me', { p_month: m }).then(function (r) { return (r && r[0]) || null; }) : Promise.resolve(demoPoints.me(m)); },
       ledger: function (u, m) { return live ? remote.rpc('points_ledger', { p_user: u, p_month: m }).then(function (r) { return r || []; }) : Promise.resolve(demoPoints.ledger(u, m)); },
-      summary: function (m) { return live ? remote.rpc('points_summary', { p_month: m }).then(function (r) { return r || []; }) : Promise.resolve(demoPoints.summary(m)); }
+      summary: function (m) { return live ? remote.rpc('points_summary', { p_month: m }).then(function (r) { return r || []; }) : Promise.resolve(demoPoints.summary(m)); },
+      weeks: function (lastStart, n) { return live ? remote.rpc('points_weeks', { p_last_start: lastStart, p_n: Math.max(1, Number(n) || 8) }).then(function (r) { return r || []; }) : Promise.resolve(demoPoints.weeks(lastStart, n)); },
+      week: function (start) { return live ? remote.rpc('points_weeks', { p_last_start: start, p_n: 1 }).then(function (r) { return (r || []).map(function (x) { return { user_id: x.user_id, pts: x.pts, dev_pts: x.dev_pts || 0 }; }); }) : Promise.resolve(demoPoints.week(start)); }
     },
     me: function () { return me; },
     TABLES: TABLES
