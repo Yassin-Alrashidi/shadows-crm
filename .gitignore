@@ -1,2 +1,5 @@
 desktop/node_modules/
 desktop/dist/
+
+# local secrets - never commit
+VAPID_SECRETS.txt

@@ -4,7 +4,7 @@
   var T = function (k) { return I18N.t(k); };
   var CFG = window.CRM_CONFIG || {};
   /* build number: bump together with the ?v= refs in index.html and the cache name in sw.js */
-  var BUILD = '156';
+  var BUILD = '157';
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   /* one number, two digits: 01 to 09, then 10, 11 — never 010 */
   function pad2(n) { n = Math.max(0, Math.floor(Number(n) || 0)); return n < 10 ? '0' + n : String(n); }
@@ -2922,6 +2922,51 @@ V.attend = function () {
       try { Promise.resolve(p).then(fin, function () { fin(fb); }); } catch (e) { fin(fb); }
     });
   }
+  /* Web Push subscription helper for Safari iOS 16.4+ PWA, Chrome, and Desktop */
+  function urlB64ToBytes(b64) {
+    var pad = '='.repeat((4 - b64.length % 4) % 4);
+    var s = (b64 + pad).replace(/-/g, '+').replace(/_/g, '/');
+    var raw = atob(s), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  async function webPushSync() {
+    try {
+      if (Store.mode !== 'live' || !me || !me.id) return;
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      var cfg = window.CRM_CONFIG || {};
+      var vapid = (cfg.vapidPublicKey || '').trim();
+      var sbUrl = (cfg.supabaseUrl || '').replace(/\/+$/, '');
+      var sbKey = cfg.supabaseKey || '';
+      if (!vapid || !sbUrl || !sbKey) return;
+      var reg = await navigator.serviceWorker.ready;
+      var sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlB64ToBytes(vapid)
+        });
+      }
+      var tokenStr = JSON.stringify(sub.toJSON ? sub.toJSON() : sub);
+      var stamp = me.id + ':' + tokenStr;
+      try { if (localStorage.getItem('crm.wpush.saved') === stamp) return; } catch (e) {}
+      var tok = null;
+      try { tok = JSON.parse(localStorage.getItem('crm.tok') || 'null'); } catch (e) {}
+      if (!tok || !tok.access) return;
+      var r = await fetch(sbUrl + '/rest/v1/device_tokens?on_conflict=token', {
+        method: 'POST',
+        headers: {
+          'apikey': sbKey,
+          'Authorization': 'Bearer ' + tok.access,
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates,return=minimal'
+        },
+        body: JSON.stringify({ user_id: me.id, token: tokenStr, platform: 'web' })
+      });
+      if (r.ok) { try { localStorage.setItem('crm.wpush.saved', stamp); } catch (e) {} }
+    } catch (e) {}
+  }
   function gNotif() {
     try {
       if (window.Android && window.Android.theme) return 'unsupported';
@@ -2953,7 +2998,7 @@ V.attend = function () {
         var t = kind === 'n' ? L('Notifications', 'الإشعارات') : L('Microphone', 'المايك'), why = kind === 'n' ? L('So you hear about tasks, decisions and team messages.', 'عشان توصلك المهام والقرارات ورسايل الفريق.') : L('Only when you press record, for voice notes.', 'بس لما تدوس تسجيل، للملاحظات الصوتية.');
         var right = gOk(st) ? '<span class="gok">✓</span>' : st === 'denied' ? '' : '<button class="btn" data-gbtn="' + kind + '">' + L('Allow', 'سماح') + '</button>';
         var inApp = false; try { inApp = !!(window.Android && window.Android.theme); } catch (e) {}
-        var note = st === 'denied' ? '<p class="gerr">' + how(kind) + '</p>' : st === 'unsupported' ? '<p class="gerr">' + (kind === 'n' ? (inApp ? L('Notifications are not in the app yet. Everything still shows up inside the app.', 'الإشعارات لسه مش جوّه التطبيق. وكل حاجة بتظهر جوّه التطبيق.') : L('This browser cannot show notifications here. Install the app to the home screen to get them.', 'المتصفح ده مش بيعرض إشعارات هنا. ثبّت التطبيق على الشاشة الرئيسية عشان توصلك.')) : L('This browser cannot record here.', 'المتصفح ده مش بيسجّل هنا.')) + '</p>' : '';
+        var note = st === 'denied' ? '<p class="gerr">' + how(kind) + '</p>' : st === 'unsupported' ? '<p class="gerr">' + (kind === 'n' ? (inApp ? L('Notifications are not in the app yet. Everything still shows up inside the app.', 'الإشعارات لسه مش جوّه التطبيق. وكل حاجة بتظهر جوّه التطبيق.') : L('On iPhone Safari: tap Share then Add to Home Screen, open Shadows from your home screen, and notifications will work for free (iOS 16.4+).', 'على آيفون (Safari): دوس زر المشاركة Share ← Add to Home Screen، وبعدين افتح Shadows من الشاشة الرئيسية عشان الإشعارات تشتغل مجانًا (iOS 16.4+).')) : L('This browser cannot record here.', 'المتصفح ده مش بيسجّل هنا.')) + '</p>' : '';
         return '<div class="grow' + (gOk(st) ? ' done' : '') + '"><div class="gt"><b>' + t + '</b><span>' + why + '</span></div>' + right + '</div>' + note;
       }
       async function paint() {
@@ -2974,7 +3019,7 @@ V.attend = function () {
         if (k === 'go') { finish(); return; }
         if (k === 're') { paint(); return; }
         b.disabled = true;
-        if (k === 'n') { try { var r = Notification.requestPermission(); if (r && r.then) await gRace(r, 5000, 'default'); } catch (x) {} }
+        if (k === 'n') { try { var r = Notification.requestPermission(); if (r && r.then) await gRace(r, 5000, 'default'); webPushSync(); } catch (x) {} }
         else if (k === 'm') {
           try {
             var st = await gRace(navigator.mediaDevices.getUserMedia({ audio: true }), 8000, null);
@@ -2993,6 +3038,7 @@ V.attend = function () {
     var gateDone = false; try { gateDone = localStorage.getItem('crm.gate') === '1'; } catch (e) {}
     if (Store.mode === 'live' && !gateDone) await gateRun();
     try { if (!Store.inDemo()) localStorage.setItem('crm.entered', '1'); } catch (e) {}
+    webPushSync();
     $('#auth').hidden = true; $('#app').hidden = false; var ow = $('#owl'); if (ow && !ow.getAttribute('src') && ow.getAttribute('data-src')) ow.src = ow.getAttribute('data-src'); cur = 0; inPanel = false; document.body.classList.remove('inpanel'); $('#stage').innerHTML = '';
     me = Store.me() || me; await load(); me = (profiles.filter(function (p) { return p.id === me.id; })[0]) || me; chrome(); syncPushToken(false);
     if (me && me.role === 'admin') { ['staff', 'history'].forEach(function (x) { if (ORDER.indexOf(x) < 0) ORDER.push(x); if (DIALORD.indexOf(x) < 0) DIALORD.push(x); }); }
